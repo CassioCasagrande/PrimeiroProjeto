@@ -250,7 +250,7 @@ async function telaEvento(id) {
         <label>Desconto (R$) <input type="number" min="0" step="0.01" name="desconto" value="${esc(e.desconto)}"></label>
         ${id && e.vendedor_id ? `<label>Comissão (%) <input type="number" min="0" max="100" step="0.01" name="perc_comissao" value="${esc(e.perc_comissao)}"></label>` : ''}
         <label class="check largo"><input type="checkbox" name="tem_alimentacao" ${e.tem_alimentacao ? 'checked' : ''}> Tem alimentação</label>
-        <label class="alim">Valor da alimentação por pessoa (R$) <input type="number" min="0" step="0.01" name="valor_alimentacao_pp" value="${esc(e.valor_alimentacao_pp)}"></label>
+        <label class="alim">Alimentação por pessoa — pacote completo (R$) <input type="number" min="0" step="0.01" name="valor_alimentacao_pp" value="${esc(e.valor_alimentacao_pp)}"></label>
         <label class="alim">Total da alimentação <input id="alim-total" disabled></label>
         <label class="largo alim">Cardápio <textarea name="cardapio" placeholder="Entrada, prato principal, sobremesa, bebidas... (para retiros, descreva por dia/refeição)">${esc(e.cardapio)}</textarea></label>
         <label class="largo">Observações <textarea name="obs">${esc(e.obs)}</textarea></label>
@@ -292,6 +292,20 @@ async function telaEvento(id) {
 
   const recarregar = () => telaEvento(id);
 
+  const formItem = $('#form-item');
+  const totalItem = () => { $('#item-total').value = brl((Number(formItem.quantidade.value) || 0) * (Number(formItem.valor_unitario.value) || 0)); };
+  formItem.item_id.addEventListener('change', () => {
+    const cat = itensCat.find((i) => String(i.id) === formItem.item_id.value);
+    if (cat && formItem.valor_unitario.value === '' && cat.valor_unitario) formItem.valor_unitario.value = cat.valor_unitario;
+    totalItem();
+  });
+  formItem.addEventListener('input', totalItem);
+  for (const tr of document.querySelectorAll('tr[data-item]')) {
+    tr.addEventListener('input', () => {
+      $('.i-total', tr).textContent = brl((Number($('.i-qtd', tr).value) || 0) * (Number($('.i-valor', tr).value) || 0));
+    });
+  }
+
   $('#form-item').addEventListener('submit', tentar(async (evt) => {
     evt.preventDefault();
     await api('POST', `/eventos/${id}/itens`, lerForm(evt.target));
@@ -320,7 +334,13 @@ document.addEventListener('click', tentar(async (evt) => {
     const id = eventoAberto;
     const recarregar = () => telaEvento(id);
     const { acao, pid } = b.dataset;
+    if (acao === 'rm-item' && !confirm('Remover este item do evento?')) return;
     if (acao === 'rm-item') await api('DELETE', '/itens-evento/' + pid);
+    if (acao === 'salvar-item') {
+      const linha = b.closest('tr');
+      await api('PUT', '/itens-evento/' + pid, { quantidade: Number($('.i-qtd', linha).value), valor_unitario: Number($('.i-valor', linha).value) });
+      avisar('Item atualizado.');
+    }
     if (acao === 'avaria') {
       const q = prompt('Quantidade avariada/perdida:', b.dataset.atual);
       if (q === null) return;
@@ -392,20 +412,27 @@ function secoesEvento(e, itensCat) {
       ${c.situacao === 'Paga' ? `<div class="acoes">Paga em ${data(c.paga_em)} <button class="btn pequeno" data-acao="desfazer-comissao">Desfazer</button></div>` : ''}
     </section>` : ''}
 
-    <section class="card"><h2>Itens alugados</h2>
+    <section class="card"><h2>Itens alugados (cobrados à parte)</h2>
+      <p class="vazio" style="padding-top:0">Só se o contratante quiser. Informe a quantidade e o valor combinado para este evento.</p>
       ${e.itens.length ? `<div class="tabela-wrap"><table>
-        <tr><th>Item</th><th class="num">Qtd.</th><th class="num">Disponível na data</th><th class="num">Valor unit.</th><th class="num">Total</th><th class="num">Avariados</th><th></th></tr>
-        ${e.itens.map((i) => `<tr>
+        <tr><th>Item</th><th class="num">Quantidade</th><th class="num">Valor unit. (R$)</th><th class="num">Total</th><th class="num">Disponível na data</th><th class="num">Avariados</th><th></th></tr>
+        ${e.itens.map((i) => `<tr data-item="${i.id}">
           <td>${esc(i.item_nome)}${i.falta ? ` <span class="badge b-vermelho">faltam ${i.falta}</span>` : ''}</td>
-          <td class="num">${i.quantidade}</td><td class="num">${i.disponivel} de ${i.estoque}</td>
-          <td class="num">${brl(i.valor_unitario)}</td><td class="num">${brl(i.quantidade * i.valor_unitario)}</td>
+          <td class="num"><input type="number" class="i-qtd" min="1" step="1" value="${i.quantidade}" style="width:90px;text-align:right"></td>
+          <td class="num"><input type="number" class="i-valor" min="0" step="0.01" value="${i.valor_unitario}" style="width:110px;text-align:right"></td>
+          <td class="num i-total">${brl(i.quantidade * i.valor_unitario)}</td>
+          <td class="num">${i.disponivel} de ${i.estoque}</td>
           <td class="num">${i.qtd_avariada}</td>
-          <td><div class="acoes"><button class="btn pequeno" data-acao="avaria" data-pid="${i.id}" data-atual="${i.qtd_avariada}">Avarias</button>
+          <td><div class="acoes"><button class="btn pequeno primario" data-acao="salvar-item" data-pid="${i.id}">Salvar</button>
+            <button class="btn pequeno" data-acao="avaria" data-pid="${i.id}" data-atual="${i.qtd_avariada}">Avarias</button>
             <button class="btn pequeno perigo" data-acao="rm-item" data-pid="${i.id}">Remover</button></div></td></tr>`).join('')}
-      </table></div>` : '<p class="vazio">Nenhum item alugado.</p>'}
+        <tr><th colspan="3">Total dos itens</th><th class="num">${brl(e.valor_itens)}</th><th colspan="3"></th></tr>
+      </table></div>` : '<p class="vazio">Nenhum item alugado neste evento.</p>'}
       <form id="form-item" class="linha-form">
         <label>Item <select name="item_id" required>${opcoes(itensCat.map((i) => ({ id: i.id, nome: `${i.nome} (estoque ${i.qtd_estoque})` })), '', 'Selecione...')}</select></label>
-        <label>Quantidade <input type="number" name="quantidade" min="1" required></label>
+        <label>Quantidade <input type="number" name="quantidade" min="1" step="1" required></label>
+        <label>Valor unitário (R$) <input type="number" name="valor_unitario" min="0" step="0.01" required></label>
+        <label>Total <input id="item-total" disabled value="${brl(0)}"></label>
         <button class="btn">+ Adicionar item</button>
       </form>
     </section>`;
@@ -430,9 +457,9 @@ const CAD = {
   },
   itens: {
     titulo: 'Itens para locação', rota: '/itens', singular: 'item',
-    colunas: [['nome', 'Item'], ['qtd_estoque', 'Estoque', null, true], ['valor_unitario', 'Valor de locação', brl, true], ['valor_reposicao', 'Valor de reposição', brl, true]],
+    colunas: [['nome', 'Item'], ['qtd_estoque', 'Estoque', null, true], ['valor_unitario', 'Valor sugerido', brl, true], ['valor_reposicao', 'Valor de reposição', brl, true]],
     campos: [['nome', 'Item', 'text', true], ['qtd_estoque', 'Quantidade em estoque', 'number', true],
-      ['valor_unitario', 'Valor de locação por unidade (0 = incluso)', 'number'], ['valor_reposicao', 'Valor de reposição (avaria/perda)', 'number']],
+      ['valor_unitario', 'Valor sugerido por unidade (opcional; cada evento pode ter outro)', 'number'], ['valor_reposicao', 'Valor de reposição (avaria/perda)', 'number']],
     novo: { qtd_estoque: 0, valor_unitario: 0, valor_reposicao: 0 },
   },
   usuarios: {

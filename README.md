@@ -27,10 +27,11 @@ Variáveis opcionais: `PORT` (porta), `BANCO` (caminho do arquivo do banco), `FU
 - **Eventos**: tipo, cliente (quem contrata), vendedor, datas (vários dias para retiros), horário,
   nº de pessoas, valor da locação, desconto, status (Orçamento, Confirmado, Realizado, Cancelado).
   Aviso quando há outro evento nas mesmas datas.
-- **Alimentação**: tem/não tem, **valor por pessoa** próprio de cada evento e cardápio.
-  Total da alimentação = pessoas × valor por pessoa.
-- **Itens alugados** (mesas, cadeiras, bancos de cerimônia, aparador, mobiliário): estoque,
-  bloqueio quando falta item na data, registro de avarias.
+- **Alimentação**: tem/não tem, **valor por pessoa** próprio de cada evento (em retiros, pelo
+  pacote inteiro) e cardápio. Total da alimentação = pessoas × valor por pessoa.
+- **Itens alugados** (mesas, cadeiras, bancos de cerimônia, aparador, mobiliário): cobrados à parte,
+  com **quantidade e valor informados em cada evento**; estoque, bloqueio quando falta item na
+  data, registro de avarias.
 - **Pagamentos**: geração automática de parcelas (1ª = sinal), data de vencimento, data e
   **forma de pagamento**, parcelas atrasadas.
   Situação do evento calculada sozinha: **A pagar → Pagando → Pago**.

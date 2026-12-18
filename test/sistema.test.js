@@ -93,6 +93,18 @@ test('API: fluxo completo de um evento', async () => {
 
   // Estoque por data
   ev = (await chamar('POST', `/eventos/${ev.id}/itens`, { item_id: cadeira.id, quantidade: 100 })).corpo;
+  // Itens à parte: valor combinado por evento e editável
+  const banco = itens.find((i) => i.nome === 'Banco de cerimônia');
+  await chamar('PUT', `/itens/${banco.id}`, { nome: 'Banco de cerimônia', qtd_estoque: 20 });
+  ev = (await chamar('POST', `/eventos/${ev.id}/itens`, { item_id: banco.id, quantidade: 10, valor_unitario: '15' })).corpo;
+  assert.equal(ev.valor_itens, 150);
+  const ieBanco = ev.itens.find((i) => i.item_id === banco.id);
+  assert.equal((await chamar('PUT', `/itens-evento/${ieBanco.id}`, { quantidade: 21 })).status, 409);
+  ev = (await chamar('PUT', `/itens-evento/${ieBanco.id}`, { quantidade: 12, valor_unitario: 12.5 })).corpo;
+  assert.equal(ev.valor_itens, 150);
+  assert.equal(ev.valor_total, 18150);
+  ev = (await chamar('DELETE', `/itens-evento/${ieBanco.id}`)).corpo;
+
   const outro = (await chamar('POST', '/eventos', { nome: 'Aniversário', cliente_id: cli.id, inicio: '2027-03-11' })).corpo;
   assert.equal(outro.conflitos.length, 1);
   const semEstoque = await chamar('POST', `/eventos/${outro.id}/itens`, { item_id: cadeira.id, quantidade: 60 });

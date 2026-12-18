@@ -291,6 +291,9 @@ Consequências no sistema:
 - Recomendação: o **sinal (1ª parcela) deve ser de pelo menos 20%** do total, para cobrir a comissão. O sistema avisa quando a 1ª parcela for menor que a comissão.
 - Como não há entrega, o controle de itens é de **quantidade reservada por data** (para não faltar mesa/cadeira se houver dois eventos no mesmo dia) e de **avarias**.
 
-### Ainda em aberto
-- Retiros de vários dias: o valor da alimentação por pessoa é **por dia** ou **pelo pacote** do retiro?
-- Os itens alugados têm um preço cobrado à parte, ou já estão incluídos na locação? (O sistema permite as duas coisas: valor unitário zero = incluso.)
+### Decisões complementares
+- **Retiros de vários dias**: o valor da alimentação por pessoa é **pelo pacote inteiro** do retiro (não por dia).
+  Valor da alimentação = nº de pessoas × valor do pacote por pessoa.
+- **Itens alugados são cobrados à parte**, somente se o contratante quiser. **Cada evento tem seu próprio valor**:
+  ao adicionar um item ao evento informa-se a **quantidade** e o **valor unitário** combinado (o total é calculado).
+  O valor cadastrado no catálogo é apenas uma sugestão.

@@ -249,17 +249,32 @@ function criarApp(db) {
     if (qtd > livre && ev.status_evento !== 'Cancelado') {
       throw new Erro(409, `Só há ${Math.max(0, livre)} unidade(s) de "${item.nome}" disponíveis nessas datas (estoque ${item.qtd_estoque}).`);
     }
-    const valor = req.body.valor_unitario ?? item.valor_unitario;
-    run('INSERT INTO itens_evento (evento_id, item_id, quantidade, valor_unitario) VALUES (?,?,?,?)', ev.id, item.id, qtd, valor);
+    const bruto = req.body.valor_unitario;
+    const valor = bruto === undefined || bruto === null || bruto === '' ? item.valor_unitario : Number(bruto);
+    if (!(valor >= 0)) throw new Erro(400, 'Valor unitário inválido.');
+    run('INSERT INTO itens_evento (evento_id, item_id, quantidade, valor_unitario) VALUES (?,?,?,?)', ev.id, item.id, qtd, centavos(valor));
     res.status(201).json(detalheEvento(ev.id));
   });
 
   app.put('/api/itens-evento/:id', (req, res) => {
     const ie = um('SELECT * FROM itens_evento WHERE id = ?', req.params.id);
     if (!ie) throw new Erro(404, 'Item não encontrado.');
-    const avariada = Number(req.body?.qtd_avariada ?? ie.qtd_avariada);
-    if (!Number.isInteger(avariada) || avariada < 0 || avariada > ie.quantidade) throw new Erro(400, 'Quantidade avariada inválida.');
-    run('UPDATE itens_evento SET qtd_avariada = ? WHERE id = ?', avariada, ie.id);
+    const b = req.body || {};
+    const qtd = Number(b.quantidade ?? ie.quantidade);
+    const valor = Number(b.valor_unitario ?? ie.valor_unitario);
+    const avariada = Number(b.qtd_avariada ?? ie.qtd_avariada);
+    if (!Number.isInteger(qtd) || qtd <= 0) throw new Erro(400, 'Quantidade inválida.');
+    if (!(valor >= 0)) throw new Erro(400, 'Valor unitário inválido.');
+    if (!Number.isInteger(avariada) || avariada < 0 || avariada > qtd) throw new Erro(400, 'Quantidade avariada inválida.');
+    if (qtd > ie.quantidade) {
+      const ev = um('SELECT * FROM eventos WHERE id = ?', ie.evento_id);
+      const item = um('SELECT * FROM itens_locacao WHERE id = ?', ie.item_id);
+      const livre = item.qtd_estoque - reservado(item.id, ev.inicio, ev.fim, ie.id);
+      if (qtd > livre && ev.status_evento !== 'Cancelado') {
+        throw new Erro(409, `Só há ${Math.max(0, livre)} unidade(s) de "${item.nome}" disponíveis nessas datas (estoque ${item.qtd_estoque}).`);
+      }
+    }
+    run('UPDATE itens_evento SET quantidade = ?, valor_unitario = ?, qtd_avariada = ? WHERE id = ?', qtd, centavos(valor), avariada, ie.id);
     res.json(detalheEvento(ie.evento_id));
   });
 
