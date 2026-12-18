@@ -7,7 +7,17 @@ para várias pessoas.
 
 O planejamento completo (todos os módulos e as próximas fases) está em [`docs/ESTRUTURA.md`](docs/ESTRUTURA.md).
 
-## Como rodar
+## Como rodar no Windows (mais fácil)
+
+1. Instale o **Node.js** versão **LTS** em https://nodejs.org (avançar, avançar, concluir).
+2. Baixe o sistema: no GitHub, abra este repositório, escolha o branch do sistema,
+   clique em **Code → Download ZIP** e extraia a pasta.
+3. Dê **dois cliques em `iniciar.bat`**. Na primeira vez ele instala o que falta (precisa de internet).
+4. O navegador abre em http://localhost:3000. Login **admin**, senha **admin**.
+
+A janela preta precisa **ficar aberta** enquanto o sistema estiver em uso; fechar a janela desliga o sistema.
+
+## Como rodar (qualquer sistema)
 
 Requisito: **Node.js 22.13 ou mais novo** (o banco de dados SQLite já vem embutido no Node).
 
