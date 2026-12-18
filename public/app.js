@@ -11,17 +11,22 @@ const hojeISO = () => new Date().toLocaleDateString('sv-SE');
 const TIPOS_EVENTO = ['Casamento', 'Aniversário', 'Retiro de igreja', 'Corporativo', 'Formatura', 'Outro'];
 const STATUS_EVENTO = ['Orçamento', 'Confirmado', 'Realizado', 'Cancelado'];
 const TIPOS_CLIENTE = ['Pessoa física', 'Igreja', 'Empresa', 'Outro'];
+const CATEGORIAS_PAGAR = ['Alimentação', 'Bebidas', 'Pessoal', 'Comissão', 'Manutenção', 'Limpeza',
+  'Energia/Água', 'Internet/Telefone', 'Impostos', 'Decoração', 'Outros'];
+const CATEGORIAS_ENTRADA = ['Venda de bebidas', 'Taxa extra', 'Aporte', 'Outras receitas'];
 const FORMAS = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Transferência', 'Boleto', 'Cheque'];
 
 const COR = {
   'A pagar': 'b-vermelho', Pagando: 'b-amarelo', Pago: 'b-verde',
   Orçamento: 'b-cinza', Confirmado: 'b-verde', Realizado: 'b-cinza', Cancelado: 'b-vermelho',
   'Em aberto': 'b-cinza', Atrasado: 'b-vermelho',
-  Pendente: 'b-cinza', Liberada: 'b-amarelo', Paga: 'b-verde',
+  Pendente: 'b-cinza', Liberada: 'b-amarelo', Paga: 'b-verde', Atrasada: 'b-vermelho',
+  Entrada: 'b-verde', 'Saída': 'b-vermelho', automático: 'b-cinza',
 };
 const badge = (t) => `<span class="badge ${COR[t] || 'b-cinza'}">${esc(t)}</span>`;
 
 let usuario = null;
+let geracao = 0; // aumenta a cada tela desenhada; telas antigas não sobrescrevem a atual
 
 async function api(metodo, url, corpo) {
   const r = await fetch('/api' + url, {
@@ -106,6 +111,11 @@ const ROTAS = [
   [/^#\/vendedores$/, () => telaCadastro(CAD.vendedores)],
   [/^#\/itens$/, () => telaCadastro(CAD.itens)],
   [/^#\/usuarios$/, () => telaCadastro(CAD.usuarios)],
+  [/^#\/contas-caixa$/, () => telaCadastro(CAD.contasCaixa)],
+  [/^#\/caixa$/, () => telaCaixa()],
+  [/^#\/contas-pagar$/, () => telaContasPagar(null)],
+  [/^#\/contas-pagar\/novo(?:\?evento=(\d+))?$/, (m) => telaContasPagar('novo', m[1])],
+  [/^#\/contas-pagar\/(\d+)$/, (m) => telaContasPagar(m[1])],
   [/^#\/senha$/, telaSenha],
 ];
 
@@ -131,6 +141,7 @@ window.addEventListener('hashchange', rotear);
 
 // ---------- Painel ----------
 async function telaPainel() {
+  const minha = ++geracao;
   const p = await api('GET', '/painel');
   const st = p.eventos_por_status_pagamento;
   const tabParcelas = (lista) => lista.length ? `<div class="tabela-wrap"><table>
@@ -139,9 +150,13 @@ async function telaPainel() {
       <td>${data(x.vencimento)}</td><td>${esc(x.evento_nome)}</td><td>${esc(x.cliente_nome)}</td><td class="num">${brl(x.valor)}</td></tr>`).join('')}
     </table></div>` : '<p class="vazio">Nada por aqui.</p>';
 
+  if (minha !== geracao) return; // outra tela foi aberta enquanto esta carregava
   $('#conteudo').innerHTML = `
     <div class="cabecalho"><h1>Painel</h1><a class="btn primario" href="#/eventos/novo">+ Novo evento</a></div>
     <div class="kpis">
+      <div class="kpi"><div class="rotulo">Saldo em caixa (todas as contas)</div><div class="valor ${p.saldo_total < 0 ? 'alerta' : ''}">${brl(p.saldo_total)}</div></div>
+      <div class="kpi"><div class="rotulo">Contas a pagar atrasadas</div><div class="valor ${p.total_pagar_atrasado ? 'alerta' : ''}">${brl(p.total_pagar_atrasado)}</div></div>
+      <div class="kpi"><div class="rotulo">Contas a pagar em 7 dias</div><div class="valor">${brl(p.total_pagar_semana)}</div></div>
       <div class="kpi"><div class="rotulo">Parcelas atrasadas</div><div class="valor ${p.total_atrasado ? 'alerta' : ''}">${brl(p.total_atrasado)}</div></div>
       <div class="kpi"><div class="rotulo">A receber em 30 dias</div><div class="valor">${brl(p.total_proximos_30)}</div></div>
       <div class="kpi"><div class="rotulo">Comissões a pagar</div><div class="valor">${brl(p.total_comissoes)}</div></div>
@@ -157,6 +172,13 @@ async function telaPainel() {
     </section>
     <section class="card"><h2>Parcelas atrasadas</h2>${tabParcelas(p.parcelas_atrasadas)}</section>
     <section class="card"><h2>A receber nos próximos 30 dias</h2>${tabParcelas(p.parcelas_proximas)}</section>
+    <section class="card"><h2>Contas a pagar — atrasadas e próximos 7 dias</h2>
+      ${[...p.contas_pagar_atrasadas, ...p.contas_pagar_semana].length ? `<div class="tabela-wrap"><table>
+        <tr><th>Vencimento</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th>Situação</th></tr>
+        ${[...p.contas_pagar_atrasadas, ...p.contas_pagar_semana].map((c) => `<tr class="clicavel" data-ir="#/contas-pagar/${c.id}">
+          <td>${data(c.vencimento)}</td><td>${esc(c.descricao)}</td><td>${esc(c.categoria)}</td><td class="num">${brl(c.valor)}</td><td>${badge(c.situacao)}</td></tr>`).join('')}
+      </table></div>` : '<p class="vazio">Nenhuma conta vencendo.</p>'}
+    </section>
     <section class="card"><h2>Comissões liberadas (a pagar ao vendedor)</h2>
       ${p.comissoes_a_pagar.length ? `<table><tr><th>Evento</th><th>Vendedor</th><th class="num">Valor</th></tr>
         ${p.comissoes_a_pagar.map((c) => `<tr class="clicavel" data-ir="#/eventos/${c.evento_id}">
@@ -174,7 +196,9 @@ document.addEventListener('click', (e) => {
 let filtrosEventos = { busca: '', tipo: '', pagamento: '', status: '', periodo: 'futuros' };
 
 async function telaEventos() {
+  const minha = ++geracao;
   const eventos = await api('GET', '/eventos');
+  if (minha !== geracao) return; // outra tela foi aberta enquanto esta carregava
   $('#conteudo').innerHTML = `
     <div class="cabecalho"><h1>Eventos</h1><a class="btn primario" href="#/eventos/novo">+ Novo evento</a></div>
     <div class="card">
@@ -222,6 +246,7 @@ async function telaEventos() {
 
 // ---------- Evento (cadastro + detalhe) ----------
 async function telaEvento(id) {
+  const minha = ++geracao;
   const [clientes, vendedores, itensCat, ev] = await Promise.all([
     api('GET', '/clientes'), api('GET', '/vendedores'), api('GET', '/itens'),
     id ? api('GET', '/eventos/' + id) : Promise.resolve(null),
@@ -229,6 +254,7 @@ async function telaEvento(id) {
   const e = ev || { tipo: 'Casamento', status_evento: 'Orçamento', pessoas: 0, valor_locacao: 0, tem_alimentacao: 1, valor_alimentacao_pp: 0, desconto: 0 };
   const vendAtivos = vendedores.filter((v) => v.ativo || v.id === e.vendedor_id);
 
+  if (minha !== geracao) return; // outra tela foi aberta enquanto esta carregava
   $('#conteudo').innerHTML = `
     <div class="cabecalho"><h1>${id ? esc(e.nome) : 'Novo evento'}</h1>
       <div class="acoes">${id ? `${badge(e.status_evento)} ${badge(e.status_pagamento)}` : ''}<a class="btn" href="#/eventos">Voltar</a></div></div>
@@ -349,11 +375,11 @@ document.addEventListener('click', tentar(async (evt) => {
     if (acao === 'pagar') {
       const linha = b.closest('tr');
       await api('PUT', '/parcelas/' + pid, { pago_em: $('.p-data', linha).value, forma_pagamento: $('.p-forma', linha).value });
-      avisar('Pagamento registrado.');
+      avisar('Pagamento registrado e lançado no caixa.');
     }
     if (acao === 'desfazer' && confirm('Desfazer o pagamento desta parcela?')) await api('PUT', '/parcelas/' + pid, { pago_em: null });
     if (acao === 'rm-parcela' && confirm('Excluir esta parcela?')) await api('DELETE', '/parcelas/' + pid);
-    if (acao === 'pagar-comissao') await api('PUT', `/eventos/${id}/comissao`, { pago_em: $('#comissao-data').value });
+    if (acao === 'pagar-comissao') await api('PUT', `/eventos/${id}/comissao`, { pago_em: $('#comissao-data').value, forma_pagamento: $('#comissao-forma').value });
     if (acao === 'desfazer-comissao' && confirm('Desfazer o pagamento da comissão?')) await api('PUT', `/eventos/${id}/comissao`, { pago_em: null });
     recarregar();
 }));
@@ -371,6 +397,9 @@ function secoesEvento(e, itensCat) {
         <div><span>Valor total</span><b>${brl(e.valor_total)}</b></div>
         <div><span>Recebido</span><b>${brl(e.valor_pago)}</b></div>
         <div><span>Saldo a receber</span><b>${brl(e.saldo)}</b></div>
+        <div><span>Custos do evento</span><b>− ${brl(e.total_custos)}</b></div>
+        ${c ? `<div><span>Comissão</span><b>− ${brl(c.valor_pago ?? c.valor)}</b></div>` : ''}
+        <div><span>Lucro previsto</span><b style="color:${e.lucro_previsto < 0 ? 'var(--vermelho)' : 'var(--verde)'}">${brl(e.lucro_previsto)}</b></div>
       </div>
     </section>
 
@@ -408,9 +437,23 @@ function secoesEvento(e, itensCat) {
       </div>
       ${c.situacao === 'Pendente' ? '<p class="vazio">Liberada quando o cliente pagar a 1ª parcela.</p>' : ''}
       ${c.situacao === 'Liberada' ? `<div class="linha-form"><label>Data do pagamento <input type="date" id="comissao-data" value="${h}"></label>
-        <button class="btn primario" data-acao="pagar-comissao">Registrar pagamento da comissão</button></div>` : ''}
-      ${c.situacao === 'Paga' ? `<div class="acoes">Paga em ${data(c.paga_em)} <button class="btn pequeno" data-acao="desfazer-comissao">Desfazer</button></div>` : ''}
+        <label>Forma <select id="comissao-forma">${opcoes(FORMAS, 'Pix')}</select></label>
+        <button class="btn primario" data-acao="pagar-comissao">Registrar pagamento (sai do caixa)</button></div>` : ''}
+      ${c.situacao === 'Paga' ? `<div class="acoes">Paga em ${data(c.paga_em)}${c.forma ? ' · ' + esc(c.forma) : ''}${c.valor_pago != null ? ' · ' + brl(c.valor_pago) : ''}
+        <button class="btn pequeno" data-acao="desfazer-comissao">Desfazer</button></div>` : ''}
     </section>` : ''}
+
+    <section class="card"><div class="cabecalho" style="margin-bottom:.5rem"><h2 style="margin:0">Custos do evento</h2>
+        <a class="btn" href="#/contas-pagar/novo?evento=${e.id}">+ Adicionar custo</a></div>
+      <p class="vazio" style="padding-top:0">Compras, diárias de funcionários e outras despesas deste evento. Ficam também em Contas a pagar.</p>
+      ${e.custos.length ? `<div class="tabela-wrap"><table>
+        <tr><th>Vencimento</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th>Situação</th></tr>
+        ${e.custos.map((x) => `<tr class="clicavel" data-ir="#/contas-pagar/${x.id}"><td>${data(x.vencimento)}</td>
+          <td>${esc(x.descricao)}${x.favorecido ? `<br><small style="color:var(--suave)">${esc(x.favorecido)}</small>` : ''}</td>
+          <td>${esc(x.categoria)}</td><td class="num">${brl(x.valor)}</td><td>${badge(x.situacao)}</td></tr>`).join('')}
+        <tr><th colspan="3">Total de custos</th><th class="num">${brl(e.total_custos)}</th><th></th></tr>
+      </table></div>` : ''}
+    </section>
 
     <section class="card"><h2>Itens alugados (cobrados à parte)</h2>
       <p class="vazio" style="padding-top:0">Só se o contratante quiser. Informe a quantidade e o valor combinado para este evento.</p>
@@ -462,6 +505,13 @@ const CAD = {
       ['valor_unitario', 'Valor sugerido por unidade (opcional; cada evento pode ter outro)', 'number'], ['valor_reposicao', 'Valor de reposição (avaria/perda)', 'number']],
     novo: { qtd_estoque: 0, valor_unitario: 0, valor_reposicao: 0 },
   },
+  contasCaixa: {
+    titulo: 'Contas do caixa', rota: '/contas-caixa', singular: 'conta',
+    colunas: [['nome', 'Conta'], ['tipo', 'Tipo'], ['saldo_inicial', 'Saldo inicial', brl, true], ['saldo', 'Saldo atual', brl, true], ['ativo', 'Situação', (v) => badge(v ? 'Ativo' : 'Inativo')]],
+    campos: [['nome', 'Nome (ex.: Caixa, Banco do Brasil, Nubank)', 'text', true], ['tipo', 'Tipo', ['Dinheiro', 'Banco']],
+      ['saldo_inicial', 'Saldo inicial (quanto havia ao começar a usar o sistema)', 'number'], ['ativo', 'Ativa', 'checkbox']],
+    novo: { tipo: 'Banco', saldo_inicial: 0, ativo: 1 },
+  },
   usuarios: {
     titulo: 'Usuários', rota: '/usuarios', singular: 'usuário',
     colunas: [['nome', 'Nome'], ['email', 'Login'], ['perfil', 'Perfil', (v) => (v === 'admin' ? 'Administrador' : 'Usuário')], ['ativo', 'Situação', (v) => badge(v ? 'Ativo' : 'Inativo')]],
@@ -486,8 +536,10 @@ function campoHTML([nome, rotulo, tipo = 'text', obrig, largo, soNovo], valor, e
 }
 
 async function telaCadastro(cfg, editarId = null) {
+  const minha = ++geracao;
   const lista = await api('GET', cfg.rota);
   const atual = editarId === 'novo' ? { ...(cfg.novo || {}) } : lista.find((x) => String(x.id) === String(editarId));
+  if (minha !== geracao) return; // outra tela foi aberta enquanto esta carregava
   $('#conteudo').innerHTML = `
     <div class="cabecalho"><h1>${cfg.titulo}</h1>${atual ? '' : `<button class="btn primario" id="novo">+ Novo ${cfg.singular}</button>`}</div>
     ${atual ? `<section class="card"><h2>${atual.id ? 'Editar' : 'Novo'} ${cfg.singular}</h2>
@@ -524,6 +576,7 @@ async function telaCadastro(cfg, editarId = null) {
 
 // ---------- Senha ----------
 function telaSenha() {
+  geracao++;
   $('#conteudo').innerHTML = `<h1>Minha senha</h1>
     <section class="card" style="max-width:420px"><form id="form-senha" class="grade">
       <label class="largo">Senha atual <input type="password" name="atual" required></label>
@@ -535,6 +588,227 @@ function telaSenha() {
     await api('POST', '/me/senha', lerForm(e.target));
     e.target.reset();
     avisar('Senha alterada.');
+  }));
+}
+
+// ---------- Caixa ----------
+const inicioMes = () => hojeISO().slice(0, 8) + '01';
+let filtrosCaixa = null;
+const ORIGEM = { parcela: 'Recebimento', comissao: 'Comissão', conta_pagar: 'Conta paga', avulso: 'Manual', transferencia: 'Transferência' };
+
+async function telaCaixa(formAberto = null) {
+  const minha = ++geracao;
+  if (!filtrosCaixa) filtrosCaixa = { de: inicioMes(), ate: hojeISO(), conta_id: '' };
+  const f = filtrosCaixa;
+  const cx = await api('GET', `/caixa?de=${f.de}&ate=${f.ate}&conta_id=${f.conta_id}`);
+  const ativas = cx.contas.filter((c) => c.ativo);
+  const total = ativas.reduce((s, c) => s + c.saldo, 0);
+  let acumulado = cx.saldo_anterior;
+
+  const formHTML = !formAberto ? '' : formAberto === 'Transferência' ? `
+    <section class="card"><h2>Transferência entre contas</h2>
+      <p class="vazio" style="padding-top:0">Ex.: depósito do dinheiro do caixa no banco. Não conta como receita nem despesa.</p>
+      <form id="form-caixa" class="grade">
+        <label>Data <input type="date" name="data" value="${hojeISO()}" required></label>
+        <label>De <select name="de_conta_id">${opcoes(ativas, ativas.find((c) => c.tipo === 'Dinheiro')?.id)}</select></label>
+        <label>Para <select name="para_conta_id">${opcoes(ativas, ativas.find((c) => c.tipo === 'Banco')?.id)}</select></label>
+        <label>Valor (R$) <input type="number" name="valor" min="0.01" step="0.01" required></label>
+        <label class="largo">Descrição (opcional) <input name="descricao"></label>
+        <div class="acoes largo"><button class="btn primario">Transferir</button><button type="button" class="btn" id="cancelar-caixa">Cancelar</button></div>
+      </form></section>` : `
+    <section class="card"><h2>Nova ${formAberto === 'Entrada' ? 'entrada' : 'saída'} manual</h2>
+      <p class="vazio" style="padding-top:0">${formAberto === 'Entrada'
+    ? 'Recebimentos de eventos entram sozinhos quando a parcela é marcada como paga. Use aqui para outras entradas.'
+    : 'Contas e comissões saem sozinhas quando são pagas. Use aqui para pequenas despesas do dia a dia (ex.: troco, compra rápida).'}</p>
+      <form id="form-caixa" class="grade">
+        <input type="hidden" name="tipo" value="${formAberto}">
+        <label>Data <input type="date" name="data" value="${hojeISO()}" required></label>
+        <label>Conta <select name="conta_id">${opcoes(ativas, ativas[0]?.id)}</select></label>
+        <label>Valor (R$) <input type="number" name="valor" min="0.01" step="0.01" required></label>
+        <label>Categoria <select name="categoria">${opcoes(formAberto === 'Entrada' ? CATEGORIAS_ENTRADA : CATEGORIAS_PAGAR)}</select></label>
+        <label>Forma <select name="forma_pagamento">${opcoes(FORMAS, 'Dinheiro')}</select></label>
+        <label class="largo">Descrição <input name="descricao" required></label>
+        <div class="acoes largo"><button class="btn primario">Lançar</button><button type="button" class="btn" id="cancelar-caixa">Cancelar</button></div>
+      </form></section>`;
+
+  if (minha !== geracao) return; // outra tela foi aberta enquanto esta carregava
+  $('#conteudo').innerHTML = `
+    <div class="cabecalho"><h1>Caixa</h1>
+      <div class="acoes"><button class="btn" data-abrir="Entrada">+ Entrada</button><button class="btn" data-abrir="Saída">+ Saída</button>
+        <button class="btn" data-abrir="Transferência">⇄ Transferência</button></div></div>
+    <div class="kpis">
+      ${ativas.map((c) => `<div class="kpi"><div class="rotulo">${esc(c.nome)}</div><div class="valor ${c.saldo < 0 ? 'alerta' : ''}">${brl(c.saldo)}</div></div>`).join('')}
+      <div class="kpi"><div class="rotulo">Saldo total hoje</div><div class="valor ${total < 0 ? 'alerta' : ''}">${brl(total)}</div></div>
+    </div>
+    ${ativas.filter((c) => c.tipo === 'Dinheiro' && c.saldo < 0).map((c) => `<div class="alerta-box">⚠ O saldo de <b>${esc(c.nome)}</b> está negativo (${brl(c.saldo)}).
+      Dinheiro em espécie não fica negativo: confira se algum pagamento foi registrado como "Dinheiro" mas saiu do banco/Pix, ou ajuste o saldo inicial em Contas do caixa.</div>`).join('')}
+    ${formHTML}
+    <section class="card">
+      <div class="filtros">
+        <label>De <input type="date" id="cx-de" value="${f.de}"></label>
+        <label>Até <input type="date" id="cx-ate" value="${f.ate}"></label>
+        <label>Conta <select id="cx-conta">${opcoes(cx.contas, f.conta_id, 'Todas as contas')}</select></label>
+      </div>
+      <div class="resumo" style="margin-bottom:1rem">
+        <div><span>Saldo em ${data(cx.de)}</span><b>${brl(cx.saldo_anterior)}</b></div>
+        <div><span>Entradas</span><b style="color:var(--verde)">${brl(cx.entradas)}</b></div>
+        <div><span>Saídas</span><b style="color:var(--vermelho)">${brl(cx.saidas)}</b></div>
+        <div><span>Saldo em ${data(cx.ate)}</span><b>${brl(cx.saldo_final)}</b></div>
+      </div>
+      ${cx.movimentos.length ? `<div class="tabela-wrap"><table>
+        <tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Conta</th><th class="num">Entrada</th><th class="num">Saída</th><th class="num">Saldo</th><th></th></tr>
+        ${cx.movimentos.map((m) => {
+    acumulado += m.tipo === 'Entrada' ? m.valor : -m.valor;
+    const apagavel = m.origem === 'avulso' || m.origem === 'transferencia';
+    return `<tr>
+          <td>${data(m.data)}</td>
+          <td>${esc(m.descricao)}${m.evento_id ? ` <a href="#/eventos/${m.evento_id}" title="Abrir evento">↗</a>` : ''}
+            <br><small style="color:var(--suave)">${ORIGEM[m.origem] || ''}${m.forma_pagamento ? ' · ' + esc(m.forma_pagamento) : ''}${m.usuario_nome ? ' · por ' + esc(m.usuario_nome) : ''}</small></td>
+          <td>${esc(m.categoria)}</td><td>${esc(m.conta_nome)}</td>
+          <td class="num" style="color:var(--verde)">${m.tipo === 'Entrada' ? brl(m.valor) : ''}</td>
+          <td class="num" style="color:var(--vermelho)">${m.tipo === 'Saída' ? brl(m.valor) : ''}</td>
+          <td class="num">${brl(acumulado)}</td>
+          <td>${apagavel ? `<button class="btn pequeno perigo" data-apagar-mov="${m.id}">Excluir</button>` : badge('automático')}</td></tr>`;
+  }).join('')}
+      </table></div>` : '<p class="vazio">Nenhum lançamento no período.</p>'}
+    </section>
+    ${cx.por_categoria.length ? `<section class="card"><h2>Resumo por categoria no período</h2><table>
+      <tr><th>Tipo</th><th>Categoria</th><th class="num">Valor</th></tr>
+      ${cx.por_categoria.map((c) => `<tr><td>${badge(c.tipo)}</td><td>${esc(c.categoria)}</td><td class="num">${brl(c.valor)}</td></tr>`).join('')}
+    </table></section>` : ''}`;
+
+  for (const b of document.querySelectorAll('[data-abrir]')) b.addEventListener('click', () => telaCaixa(b.dataset.abrir));
+  $('#cancelar-caixa')?.addEventListener('click', () => telaCaixa());
+  const filtrar = () => {
+    filtrosCaixa = { de: $('#cx-de').value || inicioMes(), ate: $('#cx-ate').value || hojeISO(), conta_id: $('#cx-conta').value };
+    telaCaixa(formAberto);
+  };
+  for (const id of ['#cx-de', '#cx-ate', '#cx-conta']) $(id).addEventListener('change', filtrar);
+  $('#form-caixa')?.addEventListener('submit', tentar(async (e) => {
+    e.preventDefault();
+    const d = lerForm(e.target);
+    if (formAberto === 'Transferência') await api('POST', '/caixa/transferencia', d);
+    else await api('POST', '/caixa/lancamento', d);
+    avisar('Lançado no caixa.');
+    telaCaixa();
+  }));
+  for (const b of document.querySelectorAll('[data-apagar-mov]')) {
+    b.addEventListener('click', tentar(async () => {
+      if (!confirm('Excluir este lançamento?')) return;
+      await api('DELETE', '/caixa/' + b.dataset.apagarMov);
+      avisar('Lançamento excluído.');
+      telaCaixa();
+    }));
+  }
+}
+
+// ---------- Contas a pagar ----------
+let filtrosPagar = { situacao: 'abertas', categoria: '', busca: '' };
+
+async function telaContasPagar(editar, eventoId) {
+  const minha = ++geracao;
+  const [contas, eventos, contasCaixa] = await Promise.all([api('GET', '/contas-pagar'), api('GET', '/eventos'), api('GET', '/contas-caixa')]);
+  const atual = editar === 'novo' ? { categoria: 'Outros', vencimento: hojeISO(), evento_id: eventoId || '' }
+    : editar ? contas.find((c) => String(c.id) === String(editar)) : null;
+  if (editar && !atual) throw new Error('Conta não encontrada.');
+  const favorecidos = [...new Set(contas.map((c) => c.favorecido).filter(Boolean))].sort();
+  const evOpcoes = eventos.filter((e) => e.status_evento !== 'Cancelado' || e.id === atual?.evento_id)
+    .map((e) => ({ id: e.id, nome: `${data(e.inicio)} — ${e.nome}` }));
+  const ativas = contasCaixa.filter((c) => c.ativo);
+
+  if (minha !== geracao) return; // outra tela foi aberta enquanto esta carregava
+  $('#conteudo').innerHTML = `
+    <div class="cabecalho"><h1>Contas a pagar</h1>${atual ? '' : '<a class="btn primario" href="#/contas-pagar/novo">+ Nova conta</a>'}</div>
+    ${atual ? `<section class="card"><h2>${atual.id ? 'Editar conta' : 'Nova conta a pagar'}</h2>
+      ${atual.pago_em ? `<div class="alerta-box">Conta já paga em ${data(atual.pago_em)}. Alterar o valor também altera o lançamento no caixa.</div>` : ''}
+      <form id="form-pagar" class="grade">
+        <label class="largo">Descrição <input name="descricao" required value="${esc(atual.descricao)}" placeholder="Ex.: Compra de carnes, Conta de luz, Diária garçom"></label>
+        <label>Fornecedor / Favorecido <input name="favorecido" list="lista-favorecidos" value="${esc(atual.favorecido)}"></label>
+        <datalist id="lista-favorecidos">${favorecidos.map((f) => `<option value="${esc(f)}">`).join('')}</datalist>
+        <label>Categoria <select name="categoria">${opcoes(CATEGORIAS_PAGAR, atual.categoria)}</select></label>
+        <label>Valor (R$) <input type="number" name="valor" min="0.01" step="0.01" required value="${esc(atual.valor)}"></label>
+        <label>Vencimento <input type="date" name="vencimento" required value="${esc(atual.vencimento)}"></label>
+        <label class="largo">Evento (se for custo de um evento) <select name="evento_id">${opcoes(evOpcoes, atual.evento_id, 'Nenhum — despesa geral do sítio')}</select></label>
+        <label class="check largo"><input type="checkbox" name="recorrente" ${atual.recorrente ? 'checked' : ''}> Repete todo mês (ao pagar, cria a do mês seguinte)</label>
+        <label class="largo">Observações <textarea name="obs">${esc(atual.obs)}</textarea></label>
+        <div class="acoes largo"><button class="btn primario">Salvar</button><button type="button" class="btn" id="cancelar-pagar">Cancelar</button>
+          ${atual.id && !atual.pago_em ? '<button type="button" class="btn perigo" id="excluir-pagar">Excluir</button>' : ''}</div>
+      </form></section>` : ''}
+    <section class="card">
+      <div class="filtros">
+        <input id="fp-busca" placeholder="Buscar descrição ou fornecedor" value="${esc(filtrosPagar.busca)}">
+        <select id="fp-situacao">${opcoes([{ id: 'abertas', nome: 'Em aberto (inclui atrasadas)' }, { id: 'Atrasada', nome: 'Só atrasadas' }, { id: 'Paga', nome: 'Pagas' }, { id: '', nome: 'Todas' }], filtrosPagar.situacao)}</select>
+        <select id="fp-categoria">${opcoes(CATEGORIAS_PAGAR, filtrosPagar.categoria, 'Todas as categorias')}</select>
+      </div>
+      <div id="lista-pagar"></div>
+    </section>`;
+
+  const desenhar = () => {
+    const f = filtrosPagar;
+    const b = f.busca.toLowerCase();
+    const lista = contas.filter((c) =>
+      (f.situacao === '' || (f.situacao === 'abertas' ? !c.pago_em : c.situacao === f.situacao)) &&
+      (!f.categoria || c.categoria === f.categoria) &&
+      (!b || c.descricao.toLowerCase().includes(b) || (c.favorecido || '').toLowerCase().includes(b)));
+    const tot = lista.reduce((s, c) => s + c.valor, 0);
+    $('#lista-pagar').innerHTML = lista.length ? `<div class="tabela-wrap"><table>
+      <tr><th>Vencimento</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th>Situação</th><th>Pagamento</th><th></th></tr>
+      ${lista.map((c) => `<tr data-conta="${c.id}">
+        <td>${data(c.vencimento)}</td>
+        <td>${esc(c.descricao)}${c.recorrente ? ' <span class="badge b-cinza">mensal</span>' : ''}
+          <br><small style="color:var(--suave)">${esc(c.favorecido || '')}${c.evento_id ? `${c.favorecido ? ' · ' : ''}<a href="#/eventos/${c.evento_id}">${esc(c.evento_nome)}</a>` : ''}</small></td>
+        <td>${esc(c.categoria)}</td><td class="num">${brl(c.valor)}</td><td>${badge(c.situacao)}</td>
+        ${c.pago_em
+    ? `<td>${data(c.pago_em)} · ${esc(c.forma_pagamento)}<br><small style="color:var(--suave)">${esc(c.conta_nome || '')}</small></td>
+           <td><div class="acoes"><a class="btn pequeno" href="#/contas-pagar/${c.id}">Editar</a><button class="btn pequeno" data-desfazer="${c.id}">Desfazer</button></div></td>`
+    : `<td><div class="acoes"><input type="date" class="cp-data" value="${hojeISO()}" style="width:auto">
+             <select class="cp-forma" style="width:auto">${opcoes(FORMAS, 'Pix')}</select>
+             <select class="cp-conta" style="width:auto" title="Conta de onde sai o dinheiro">${opcoes(ativas, '', 'Conta automática')}</select></div></td>
+           <td><div class="acoes"><button class="btn pequeno primario" data-pagar="${c.id}">Pagar</button><a class="btn pequeno" href="#/contas-pagar/${c.id}">Editar</a></div></td>`}
+      </tr>`).join('')}
+      <tr><th colspan="3">${lista.length} conta(s)</th><th class="num">${brl(tot)}</th><th colspan="3"></th></tr>
+    </table></div>` : '<p class="vazio">Nenhuma conta encontrada.</p>';
+  };
+  const ligar = (id, campo, ev = 'change') => $(id).addEventListener(ev, (e) => { filtrosPagar[campo] = e.target.value; desenhar(); });
+  ligar('#fp-busca', 'busca', 'input');
+  ligar('#fp-situacao', 'situacao');
+  ligar('#fp-categoria', 'categoria');
+  desenhar();
+
+  $('#lista-pagar').addEventListener('click', tentar(async (e) => {
+    const pagar = e.target.closest('[data-pagar]');
+    const desfazer = e.target.closest('[data-desfazer]');
+    if (pagar) {
+      const tr = pagar.closest('tr');
+      const r = await api('POST', `/contas-pagar/${pagar.dataset.pagar}/pagar`, {
+        pago_em: $('.cp-data', tr).value, forma_pagamento: $('.cp-forma', tr).value, conta_id: $('.cp-conta', tr).value || undefined,
+      });
+      avisar(r.proxima_id ? 'Conta paga. A do próximo mês já foi criada.' : 'Conta paga e lançada no caixa.');
+      telaContasPagar(null);
+    }
+    if (desfazer && confirm('Desfazer o pagamento? O lançamento sai do caixa.')) {
+      await api('POST', `/contas-pagar/${desfazer.dataset.desfazer}/desfazer`);
+      telaContasPagar(null);
+    }
+  }));
+
+  if (!atual) return;
+  const voltar = () => { if (eventoId) location.hash = '#/eventos/' + eventoId; else location.hash = '#/contas-pagar'; };
+  $('#cancelar-pagar').addEventListener('click', voltar);
+  $('#excluir-pagar')?.addEventListener('click', tentar(async () => {
+    if (!confirm('Excluir esta conta?')) return;
+    await api('DELETE', '/contas-pagar/' + atual.id);
+    avisar('Conta excluída.');
+    location.hash = '#/contas-pagar';
+  }));
+  $('#form-pagar').addEventListener('submit', tentar(async (e) => {
+    e.preventDefault();
+    const d = lerForm(e.target);
+    if (atual.id) await api('PUT', '/contas-pagar/' + atual.id, d); else await api('POST', '/contas-pagar', d);
+    avisar('Conta salva.');
+    if (eventoId) location.hash = '#/eventos/' + eventoId;
+    else if (location.hash === '#/contas-pagar') telaContasPagar(null);
+    else location.hash = '#/contas-pagar';
   }));
 }
 

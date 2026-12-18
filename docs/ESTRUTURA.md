@@ -268,8 +268,8 @@ Status de pagamento do evento **não precisa ser gravado**: é calculado a parti
 
 | Fase | Entrega |
 |------|---------|
-| **1 — MVP** | Clientes, Eventos (com alimentação e locação), Parcelas com status A pagar/Pagando/Pago, Agenda |
-| **2 — Financeiro** | Caixa, Contas a pagar, painel financeiro |
+| **1 — MVP** ✅ | Clientes, Eventos (com alimentação e locação), Parcelas com status A pagar/Pagando/Pago, Agenda |
+| **2 — Financeiro** ✅ | Caixa, Contas a pagar, painel financeiro |
 | **3 — Pessoas** | Vendedores e comissões, Funcionários e escalas |
 | **4 — Operação** | Itens alugados com estoque por data, cardápios-modelo, ficha do evento |
 | **5 — Extras** | Relatórios, contrato em PDF, lembretes de cobrança por WhatsApp, login com perfis |
@@ -297,3 +297,16 @@ Consequências no sistema:
 - **Itens alugados são cobrados à parte**, somente se o contratante quiser. **Cada evento tem seu próprio valor**:
   ao adicionar um item ao evento informa-se a **quantidade** e o **valor unitário** combinado (o total é calculado).
   O valor cadastrado no catálogo é apenas uma sugestão.
+
+---
+
+## 9. Como ficou o financeiro (Fase 2)
+
+- **Contas do caixa**: "Caixa (dinheiro)" e "Banco / Pix" vêm criadas; dá para cadastrar outras (ex.: cada banco).
+- **Conta automática por forma de pagamento**: *Dinheiro* → caixa em dinheiro; Pix, cartão, transferência, boleto e cheque → banco.
+  Em contas a pagar é possível escolher outra conta no momento do pagamento.
+- **Lançamentos automáticos** não podem ser apagados no Caixa: desfaz-se o pagamento na origem (parcela, comissão ou conta),
+  para que evento, comissão e caixa nunca fiquem diferentes entre si.
+- **Comissão**: o valor lançado no caixa é o do momento do pagamento. Se o valor do evento mudar depois, o sistema avisa a diferença.
+- **Transferências** não contam como receita nem despesa.
+- **Lucro previsto do evento** = valor total − custos ligados ao evento (contas a pagar) − comissão.

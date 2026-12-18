@@ -40,6 +40,20 @@ Variáveis opcionais: `PORT` (porta), `BANCO` (caminho do arquivo do banco), `FU
 - **Painel**: próximos eventos, parcelas atrasadas, a receber em 30 dias, comissões a pagar.
 - **Clientes, Vendedores, Itens, Usuários** (perfis administrador e usuário).
 
+## Fase 2 — Financeiro
+
+- **Caixa**: contas de caixa (dinheiro e banco/Pix) com saldo inicial; saldo de cada conta e total;
+  extrato por período com saldo acumulado; resumo por categoria; entradas e saídas manuais;
+  transferência entre contas (ex.: depositar o dinheiro no banco).
+- **Lançamentos automáticos**: parcela recebida → **entrada**; comissão paga → **saída**;
+  conta paga → **saída**. Pagamento em *Dinheiro* vai para o caixa em dinheiro; as demais formas,
+  para o banco (ou a conta escolhida). Desfazer o pagamento remove o lançamento.
+- **Contas a pagar**: descrição, fornecedor, categoria, valor, vencimento, situação
+  (Em aberto, Atrasada, Paga), contas **mensais** (ao pagar, cria a do mês seguinte) e
+  ligação opcional a um evento.
+- **Lucro por evento**: os custos ligados ao evento e a comissão são descontados do valor total.
+- **Painel**: saldo em caixa, contas a pagar atrasadas e dos próximos 7 dias.
+
 ## Testes
 
 ```bash
@@ -48,5 +62,5 @@ npm test
 
 ## Próximas fases
 
-Caixa (entradas/saídas e saldo), contas a pagar, funcionários e escalas, relatórios
-(lucro por evento, fluxo de caixa), contrato em PDF. Ver `docs/ESTRUTURA.md`.
+Funcionários e escalas (gerando diárias em contas a pagar), relatórios (lucro por período,
+fluxo de caixa mensal), contrato em PDF. Ver `docs/ESTRUTURA.md`.

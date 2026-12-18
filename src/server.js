@@ -3,6 +3,7 @@ const path = require('node:path');
 const { abrir } = require('./db');
 const { hashSenha, conferirSenha, novoToken } = require('./auth');
 const { resumoEvento, situacaoParcela, gerarParcelas, centavos } = require('./regras');
+const { criarFinanceiro } = require('./financeiro');
 
 const FUSO = process.env.FUSO || 'America/Sao_Paulo';
 const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: FUSO });
@@ -19,6 +20,9 @@ function criarApp(db) {
   const q = (sql, ...p) => db.prepare(sql).all(...p);
   const um = (sql, ...p) => db.prepare(sql).get(...p);
   const run = (sql, ...p) => db.prepare(sql).run(...p);
+
+  const fin = criarFinanceiro({ db, Erro, hoje });
+  fin.completarLancamentosAntigos();
 
   // ---------- Autenticação ----------
   function lerCookie(req, nome) {
@@ -62,6 +66,7 @@ function criarApp(db) {
     req.usuario.perfil === 'admin' ? next() : res.status(403).json({ erro: 'Apenas administradores.' });
 
   app.get('/api/me', (req, res) => res.json(req.usuario));
+  fin.rotas(app);
 
   app.post('/api/me/senha', (req, res) => {
     const { atual, nova } = req.body || {};
@@ -207,6 +212,19 @@ function criarApp(db) {
       const outros = reservado(i.item_id, ev.inicio, ev.fim, i.id);
       return { ...i, estoque: est, disponivel: est - outros, falta: Math.max(0, i.quantidade - (est - outros)) };
     });
+    // Custos ligados ao evento (contas a pagar) e lucro
+    ev.custos = fin.listarContasPagar('WHERE cp.evento_id = ?', ev.id);
+    ev.total_custos = centavos(ev.custos.reduce((s, c) => s + c.valor, 0));
+    const comissaoPaga = um("SELECT valor FROM movimentos_caixa WHERE origem = 'comissao' AND origem_id = ?", ev.id);
+    if (ev.comissao) {
+      ev.comissao.valor_pago = comissaoPaga ? comissaoPaga.valor : null;
+      ev.comissao.forma = ev.comissao_forma;
+      if (comissaoPaga && Math.abs(comissaoPaga.valor - ev.comissao.valor) > 0.009) {
+        ev.comissao.aviso = `A comissão foi paga com ${comissaoPaga.valor.toFixed(2)}, mas pelo valor atual do evento seria ${ev.comissao.valor.toFixed(2)}.`;
+      }
+    }
+    const valorComissao = ev.comissao ? (ev.comissao.valor_pago ?? ev.comissao.valor) : 0;
+    ev.lucro_previsto = centavos(ev.valor_total - ev.total_custos - valorComissao);
     return ev;
   }
 
@@ -286,7 +304,7 @@ function criarApp(db) {
   });
 
   // Parcelas
-  const FORMAS = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Transferência', 'Boleto', 'Cheque'];
+  const FORMAS = fin.FORMAS;
 
   app.post('/api/eventos/:id/parcelas', (req, res) => {
     const ev = um('SELECT id FROM eventos WHERE id = ?', req.params.id);
@@ -323,9 +341,15 @@ function criarApp(db) {
     };
     if (!(d.valor > 0)) throw new Erro(400, 'Valor inválido.');
     if (d.pago_em && !FORMAS.includes(d.forma_pagamento)) throw new Erro(400, 'Informe a forma de pagamento.');
-    if (!d.pago_em) d.forma_pagamento = null;
-    run('UPDATE parcelas SET valor = ?, vencimento = ?, pago_em = ?, forma_pagamento = ? WHERE id = ?',
-      d.valor, d.vencimento, d.pago_em, d.forma_pagamento, p.id);
+    if (!d.pago_em) { d.forma_pagamento = null; d.conta_id = null; }
+    else if (b.conta_id) d.conta_id = fin.validarConta(b.conta_id).id;
+    else if (b.forma_pagamento !== undefined && b.forma_pagamento !== p.forma_pagamento) d.conta_id = fin.contaPadrao(d.forma_pagamento);
+    else d.conta_id = p.conta_id || fin.contaPadrao(d.forma_pagamento);
+    fin.transacao(() => {
+      run('UPDATE parcelas SET valor = ?, vencimento = ?, pago_em = ?, forma_pagamento = ?, conta_id = ? WHERE id = ?',
+        d.valor, d.vencimento, d.pago_em, d.forma_pagamento, d.conta_id, p.id);
+      fin.sincronizarParcela(p.id, req.usuario.id);
+    });
     res.json(detalheEvento(p.evento_id));
   });
 
@@ -341,11 +365,21 @@ function criarApp(db) {
   app.put('/api/eventos/:id/comissao', (req, res) => {
     const ev = detalheEvento(req.params.id);
     if (!ev.comissao) throw new Erro(400, 'Evento sem vendedor.');
-    const pagoEm = req.body?.pago_em || null;
-    if (pagoEm && ev.comissao.situacao === 'Pendente') {
-      throw new Erro(409, 'A comissão só é liberada depois que o cliente paga a 1ª parcela.');
+    const b = req.body || {};
+    const pagoEm = b.pago_em || null;
+    let forma = null;
+    let conta = null;
+    if (pagoEm) {
+      if (ev.comissao.situacao === 'Pendente') throw new Erro(409, 'A comissão só é liberada depois que o cliente paga a 1ª parcela.');
+      if (ev.comissao.situacao === 'Paga') throw new Erro(409, 'A comissão já está paga.');
+      forma = b.forma_pagamento || 'Pix';
+      if (!FORMAS.includes(forma)) throw new Erro(400, 'Forma de pagamento inválida.');
+      conta = b.conta_id ? fin.validarConta(b.conta_id).id : fin.contaPadrao(forma);
     }
-    run('UPDATE eventos SET comissao_paga_em = ? WHERE id = ?', pagoEm, ev.id);
+    fin.transacao(() => {
+      run('UPDATE eventos SET comissao_paga_em = ?, comissao_forma = ?, comissao_conta_id = ? WHERE id = ?', pagoEm, forma, conta, ev.id);
+      fin.sincronizarComissao(ev.id, ev.comissao.valor, req.usuario.id);
+    });
     res.json(detalheEvento(ev.id));
   });
 
@@ -361,6 +395,11 @@ function criarApp(db) {
     const proximas = abertas.filter((p) => p.vencimento >= h && p.vencimento <= em30);
     const comissoes = evs.filter((e) => e.comissao?.situacao === 'Liberada')
       .map((e) => ({ evento_id: e.id, evento_nome: e.nome, vendedor_nome: e.vendedor_nome, valor: e.comissao.valor }));
+    const em7 = new Date(Date.parse(h) + 7 * 864e5).toISOString().slice(0, 10);
+    const pagarAbertas = fin.listarContasPagar('WHERE cp.pago_em IS NULL');
+    const pagarAtrasadas = pagarAbertas.filter((c) => c.vencimento < h);
+    const pagarSemana = pagarAbertas.filter((c) => c.vencimento >= h && c.vencimento <= em7);
+    const contas = fin.saldos().filter((c) => c.ativo);
     const porStatus = { 'A pagar': 0, Pagando: 0, Pago: 0 };
     for (const e of evs) porStatus[e.status_pagamento]++;
     res.json({
@@ -375,6 +414,12 @@ function criarApp(db) {
       comissoes_a_pagar: comissoes,
       total_comissoes: soma(comissoes, (c) => c.valor),
       eventos_por_status_pagamento: porStatus,
+      contas_caixa: contas,
+      saldo_total: soma(contas, (c) => c.saldo),
+      contas_pagar_atrasadas: pagarAtrasadas,
+      total_pagar_atrasado: soma(pagarAtrasadas, (c) => c.valor),
+      contas_pagar_semana: pagarSemana,
+      total_pagar_semana: soma(pagarSemana, (c) => c.valor),
     });
   });
 
