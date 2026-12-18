@@ -1,2 +1,3 @@
 # PrimeiroProjeto
-trabalho do curso AM
+Claude Code
+
