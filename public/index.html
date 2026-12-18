@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sítio de Eventos</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="login" class="login" hidden>
+    <form id="form-login" class="card login-card">
+      <h1>Sítio de Eventos</h1>
+      <label>Login <input name="email" autocomplete="username" required></label>
+      <label>Senha <input name="senha" type="password" autocomplete="current-password" required></label>
+      <p class="erro" id="login-erro"></p>
+      <button class="btn primario" type="submit">Entrar</button>
+    </form>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <header class="topo">
+      <button class="menu-btn" id="menu-btn" aria-label="Menu">☰</button>
+      <strong>Sítio de Eventos</strong>
+      <span class="usuario" id="usuario-nome"></span>
+    </header>
+    <nav class="lateral" id="lateral">
+      <a href="#/painel">Painel</a>
+      <a href="#/eventos">Eventos</a>
+      <a href="#/clientes">Clientes</a>
+      <a href="#/vendedores">Vendedores</a>
+      <a href="#/itens">Itens para locação</a>
+      <a href="#/usuarios" data-admin>Usuários</a>
+      <a href="#/senha">Minha senha</a>
+      <a href="#" id="sair">Sair</a>
+    </nav>
+    <main id="conteudo" class="conteudo"></main>
+  </div>
+  <div id="aviso" class="aviso" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

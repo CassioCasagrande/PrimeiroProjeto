@@ -1,0 +1,17 @@
+{
+  "name": "sitio-eventos",
+  "version": "0.1.0",
+  "description": "Sistema de gestão do sítio de eventos",
+  "main": "src/server.js",
+  "private": true,
+  "scripts": {
+    "start": "node --no-warnings src/server.js",
+    "test": "node --no-warnings --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

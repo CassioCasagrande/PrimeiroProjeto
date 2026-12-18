@@ -276,10 +276,21 @@ Status de pagamento do evento **não precisa ser gravado**: é calculado a parti
 
 ---
 
-## 8. Decisões em aberto
+## 8. Decisões tomadas
 
-1. **Comissão**: calculada sobre o valor total ou só a locação? Paga quando o cliente paga tudo, ou proporcional?
-2. **Alimentação**: cobrada por pessoa, valor fechado, ou os dois conforme o evento?
-3. **Itens alugados**: são apenas usados dentro do sítio, ou também alugados para fora (com entrega)?
-4. **Quem vai usar**: só uma pessoa no computador, ou várias pessoas (inclusive pelo celular)?
-5. **Tecnologia**: aplicação web (acessa do celular e do computador) é a recomendação.
+| Tema | Decisão |
+|------|---------|
+| **Comissão** | **20% sobre o valor total do evento**. A comissão é liberada quando o cliente paga a **primeira parcela** — esse primeiro pagamento é o que paga o vendedor. |
+| **Alimentação** | Cobrada **por pessoa**. Cada evento tem seu próprio valor por pessoa (casamentos inclusive). Valor da alimentação = nº de pessoas × valor por pessoa. |
+| **Itens alugados** | Usados **somente dentro do sítio** (sem entrega). Itens: mesas, cadeiras, bancos de cerimônia, aparador e mobiliário do sítio. |
+| **Usuários** | **Várias pessoas** vão usar → sistema web com login, acessível pelo computador e pelo celular. |
+
+Consequências no sistema:
+- O % de comissão do vendedor vem preenchido com 20% (editável por evento, se um dia for preciso).
+- Situação da comissão: **Pendente** (cliente ainda não pagou nada) → **Liberada** (primeira parcela paga) → **Paga** (vendedor recebeu).
+- Recomendação: o **sinal (1ª parcela) deve ser de pelo menos 20%** do total, para cobrir a comissão. O sistema avisa quando a 1ª parcela for menor que a comissão.
+- Como não há entrega, o controle de itens é de **quantidade reservada por data** (para não faltar mesa/cadeira se houver dois eventos no mesmo dia) e de **avarias**.
+
+### Ainda em aberto
+- Retiros de vários dias: o valor da alimentação por pessoa é **por dia** ou **pelo pacote** do retiro?
+- Os itens alugados têm um preço cobrado à parte, ou já estão incluídos na locação? (O sistema permite as duas coisas: valor unitário zero = incluso.)
