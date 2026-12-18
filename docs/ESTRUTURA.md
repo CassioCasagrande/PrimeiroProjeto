@@ -270,7 +270,7 @@ Status de pagamento do evento **não precisa ser gravado**: é calculado a parti
 |------|---------|
 | **1 — MVP** ✅ | Clientes, Eventos (com alimentação e locação), Parcelas com status A pagar/Pagando/Pago, Agenda |
 | **2 — Financeiro** ✅ | Caixa, Contas a pagar, painel financeiro |
-| **3 — Pessoas** | Vendedores e comissões, Funcionários e escalas |
+| **3 — Pessoas** ✅ | Vendedores e comissões, Funcionários e escalas |
 | **4 — Operação** | Itens alugados com estoque por data, cardápios-modelo, ficha do evento |
 | **5 — Extras** | Relatórios, contrato em PDF, lembretes de cobrança por WhatsApp, login com perfis |
 
@@ -310,3 +310,16 @@ Consequências no sistema:
 - **Comissão**: o valor lançado no caixa é o do momento do pagamento. Se o valor do evento mudar depois, o sistema avisa a diferença.
 - **Transferências** não contam como receita nem despesa.
 - **Lucro previsto do evento** = valor total − custos ligados ao evento (contas a pagar) − comissão.
+
+---
+
+## 10. Como ficou a parte de pessoal (Fase 3)
+
+Decisões: há **funcionários fixos e diaristas**; **o valor da diária varia por pessoa**; **vendedores ficam separados**.
+
+- Cada funcionário tem seu **valor de diária** (fixos podem ter uma diária extra por evento, ou zero).
+- **Escala**: uma linha por pessoa por dia do evento. O valor pode ser diferente naquele evento.
+- Cada linha com valor (e sem falta) gera uma **conta a pagar** "Diária …", categoria Pessoal, ligada ao evento.
+  Essa conta só é alterada pela escala (não por Contas a pagar), para não ficarem diferentes.
+- Diária já paga não pode ser removida nem ter o valor mudado sem antes desfazer o pagamento.
+- **Salários**: gerados por mês trabalhado, com vencimento no dia de pagamento do mês seguinte.

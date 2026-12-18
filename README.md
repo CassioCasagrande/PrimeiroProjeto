@@ -54,6 +54,21 @@ Variáveis opcionais: `PORT` (porta), `BANCO` (caminho do arquivo do banco), `FU
 - **Lucro por evento**: os custos ligados ao evento e a comissão são descontados do valor total.
 - **Painel**: saldo em caixa, contas a pagar atrasadas e dos próximos 7 dias.
 
+## Fase 3 — Funcionários
+
+- **Cadastro**: nome, contato, CPF, Pix, função, vínculo **Fixo** (salário mensal e dia do pagamento)
+  ou **Diarista**, e o **valor da diária de cada pessoa** (cada uma pode ter o seu).
+- **Escala do evento**: escolhe-se a pessoa e os dias (em retiros, vários dias de uma vez); o valor
+  vem do cadastro e pode ser trocado só naquele evento. Presença/falta por dia.
+  Aviso quando a pessoa está em outro evento no mesmo dia.
+- **Diárias automáticas**: cada dia escalado com valor vira uma conta a pagar (categoria Pessoal)
+  ligada ao evento, e entra nos custos e no lucro dele. Falta remove a diária.
+- **Ficha do funcionário**: quanto há a pagar, eventos trabalhados, pagamentos feitos e
+  **pagar várias diárias de uma vez** (sai do caixa).
+- **Salários**: botão que gera, para o mês escolhido, uma conta a pagar com o salário de cada fixo
+  (vencimento no dia de pagamento do mês seguinte), sem duplicar.
+- Vendedores continuam em cadastro separado.
+
 ## Testes
 
 ```bash
@@ -62,5 +77,5 @@ npm test
 
 ## Próximas fases
 
-Funcionários e escalas (gerando diárias em contas a pagar), relatórios (lucro por período,
-fluxo de caixa mensal), contrato em PDF. Ver `docs/ESTRUTURA.md`.
+Relatórios (lucro por período, fluxo de caixa mensal, comissões por vendedor), contrato em PDF,
+ficha do evento para a cozinha/equipe. Ver `docs/ESTRUTURA.md`.

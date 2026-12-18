@@ -13,6 +13,8 @@ const STATUS_EVENTO = ['Orçamento', 'Confirmado', 'Realizado', 'Cancelado'];
 const TIPOS_CLIENTE = ['Pessoa física', 'Igreja', 'Empresa', 'Outro'];
 const CATEGORIAS_PAGAR = ['Alimentação', 'Bebidas', 'Pessoal', 'Comissão', 'Manutenção', 'Limpeza',
   'Energia/Água', 'Internet/Telefone', 'Impostos', 'Decoração', 'Outros'];
+const FUNCOES = ['Cozinheira', 'Auxiliar de cozinha', 'Garçom', 'Copeira', 'Limpeza', 'Segurança',
+  'Caseiro', 'Recepção', 'Monitor', 'Manutenção', 'Outro'];
 const CATEGORIAS_ENTRADA = ['Venda de bebidas', 'Taxa extra', 'Aporte', 'Outras receitas'];
 const FORMAS = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Transferência', 'Boleto', 'Cheque'];
 
@@ -21,6 +23,7 @@ const COR = {
   Orçamento: 'b-cinza', Confirmado: 'b-verde', Realizado: 'b-cinza', Cancelado: 'b-vermelho',
   'Em aberto': 'b-cinza', Atrasado: 'b-vermelho',
   Pendente: 'b-cinza', Liberada: 'b-amarelo', Paga: 'b-verde', Atrasada: 'b-vermelho',
+  Fixo: 'b-verde', Diarista: 'b-amarelo', Presente: 'b-verde', Faltou: 'b-vermelho',
   Entrada: 'b-verde', 'Saída': 'b-vermelho', automático: 'b-cinza',
 };
 const badge = (t) => `<span class="badge ${COR[t] || 'b-cinza'}">${esc(t)}</span>`;
@@ -109,6 +112,8 @@ const ROTAS = [
   [/^#\/eventos\/(\d+)$/, (m) => telaEvento(m[1])],
   [/^#\/clientes$/, () => telaCadastro(CAD.clientes)],
   [/^#\/vendedores$/, () => telaCadastro(CAD.vendedores)],
+  [/^#\/funcionarios$/, telaFuncionarios],
+  [/^#\/funcionarios\/(novo|\d+)$/, (m) => telaFuncionario(m[1])],
   [/^#\/itens$/, () => telaCadastro(CAD.itens)],
   [/^#\/usuarios$/, () => telaCadastro(CAD.usuarios)],
   [/^#\/contas-caixa$/, () => telaCadastro(CAD.contasCaixa)],
@@ -247,8 +252,8 @@ async function telaEventos() {
 // ---------- Evento (cadastro + detalhe) ----------
 async function telaEvento(id) {
   const minha = ++geracao;
-  const [clientes, vendedores, itensCat, ev] = await Promise.all([
-    api('GET', '/clientes'), api('GET', '/vendedores'), api('GET', '/itens'),
+  const [clientes, vendedores, itensCat, funcionarios, ev] = await Promise.all([
+    api('GET', '/clientes'), api('GET', '/vendedores'), api('GET', '/itens'), api('GET', '/funcionarios'),
     id ? api('GET', '/eventos/' + id) : Promise.resolve(null),
   ]);
   const e = ev || { tipo: 'Casamento', status_evento: 'Orçamento', pessoas: 0, valor_locacao: 0, tem_alimentacao: 1, valor_alimentacao_pp: 0, desconto: 0 };
@@ -286,7 +291,7 @@ async function telaEvento(id) {
         </div>
       </form>
     </section>
-    ${id ? secoesEvento(e, itensCat) : ''}`;
+    ${id ? secoesEvento(e, itensCat, funcionarios) : ''}`;
 
   const form = $('#form-evento');
   const atualizarAlim = () => {
@@ -317,6 +322,26 @@ async function telaEvento(id) {
   }));
 
   const recarregar = () => telaEvento(id);
+
+  const formEscala = $('#form-escala');
+  if (formEscala) {
+    formEscala.funcionario_id.addEventListener('change', () => {
+      const f = funcionarios.find((x) => String(x.id) === formEscala.funcionario_id.value);
+      if (!f) return;
+      formEscala.funcao.value = f.funcao;
+      formEscala.valor.value = f.valor_diaria || (f.vinculo === 'Fixo' ? 0 : '');
+    });
+    formEscala.addEventListener('submit', tentar(async (evt) => {
+      evt.preventDefault();
+      const datas = [...formEscala.querySelectorAll('[name=dia]:checked')].map((c) => c.value);
+      if (!datas.length) throw new Error('Marque pelo menos um dia.');
+      await api('POST', `/eventos/${id}/escala`, {
+        funcionario_id: formEscala.funcionario_id.value, funcao: formEscala.funcao.value, valor: formEscala.valor.value, datas,
+      });
+      avisar('Funcionário escalado.');
+      recarregar();
+    }));
+  }
 
   const formItem = $('#form-item');
   const totalItem = () => { $('#item-total').value = brl((Number(formItem.quantidade.value) || 0) * (Number(formItem.valor_unitario.value) || 0)); };
@@ -360,6 +385,16 @@ document.addEventListener('click', tentar(async (evt) => {
     const id = eventoAberto;
     const recarregar = () => telaEvento(id);
     const { acao, pid } = b.dataset;
+    if (acao === 'salvar-escala') {
+      const linha = b.closest('tr');
+      const pres = $('.e-presente', linha).value;
+      await api('PUT', '/escalas/' + pid, { funcao: $('.e-funcao', linha).value, valor: $('.e-valor', linha).value, presente: pres === '' ? null : Number(pres) });
+      avisar('Escala atualizada.');
+    }
+    if (acao === 'rm-escala') {
+      if (!confirm('Remover esta pessoa da escala deste dia? A diária em aberto também é removida.')) return;
+      await api('DELETE', '/escalas/' + pid);
+    }
     if (acao === 'rm-item' && !confirm('Remover este item do evento?')) return;
     if (acao === 'rm-item') await api('DELETE', '/itens-evento/' + pid);
     if (acao === 'salvar-item') {
@@ -384,7 +419,54 @@ document.addEventListener('click', tentar(async (evt) => {
     recarregar();
 }));
 
-function secoesEvento(e, itensCat) {
+/** Dias do evento (início a fim), para a escala */
+function diasDoEvento(e) {
+  const dias = [];
+  for (let d = new Date(e.inicio + 'T12:00:00Z'); dias.length < 31; d.setUTCDate(d.getUTCDate() + 1)) {
+    const iso = d.toISOString().slice(0, 10);
+    if (iso > e.fim) break;
+    dias.push(iso);
+  }
+  return dias;
+}
+
+function secaoEscala(e, funcionarios) {
+  const dias = diasDoEvento(e);
+  const ativos = funcionarios.filter((f) => f.ativo);
+  const total = e.escala.filter((s) => s.presente !== 0).reduce((t, s) => t + s.valor, 0);
+  const presenca = (s) => (s.presente === 1 ? 'Presente' : s.presente === 0 ? 'Faltou' : '');
+  return `
+    <section class="card"><h2>Equipe do evento (escala)</h2>
+      <p class="vazio" style="padding-top:0">Cada dia com valor vira uma diária em Contas a pagar e entra nos custos do evento.
+        Funcionário fixo sem extra pode ficar com valor R$ 0.</p>
+      ${e.escala.length ? `<div class="tabela-wrap"><table>
+        <tr><th>Dia</th><th>Funcionário</th><th>Função</th><th class="num">Diária (R$)</th><th>Presença</th><th>Pagamento</th><th></th></tr>
+        ${e.escala.map((s) => `<tr data-escala="${s.id}">
+          <td>${data(s.data)}${s.fora_do_periodo ? ' <span class="badge b-amarelo" title="Fora das datas do evento">fora do período</span>' : ''}</td>
+          <td><a href="#/funcionarios/${s.funcionario_id}">${esc(s.funcionario_nome)}</a> ${badge(s.vinculo)}
+            ${s.outro_evento ? `<br><span class="badge b-vermelho">também em: ${esc(s.outro_evento)}</span>` : ''}</td>
+          <td><select class="e-funcao" style="width:auto">${opcoes(FUNCOES, s.funcao)}</select></td>
+          <td class="num"><input type="number" class="e-valor" min="0" step="0.01" value="${s.valor}" style="width:100px;text-align:right" ${s.pago_em ? 'disabled' : ''}></td>
+          <td><select class="e-presente" style="width:auto">${opcoes([{ id: '', nome: '—' }, { id: '1', nome: 'Presente' }, { id: '0', nome: 'Faltou' }], s.presente ?? '')}</select></td>
+          <td>${s.pago_em ? badge('Paga') : s.presente === 0 ? '<span class="vazio">sem diária</span>' : s.valor > 0 ? badge('Em aberto') : '<span class="vazio">sem diária</span>'}</td>
+          <td><div class="acoes"><button class="btn pequeno primario" data-acao="salvar-escala" data-pid="${s.id}">Salvar</button>
+            ${s.pago_em ? '' : `<button class="btn pequeno perigo" data-acao="rm-escala" data-pid="${s.id}">Remover</button>`}</div></td></tr>`).join('')}
+        <tr><th colspan="3">${new Set(e.escala.map((s) => s.funcionario_id)).size} pessoa(s), ${e.escala.length} diária(s)</th><th class="num">${brl(total)}</th><th colspan="3"></th></tr>
+      </table></div>` : '<p class="vazio">Ninguém escalado ainda.</p>'}
+      ${ativos.length ? `<form id="form-escala" class="linha-form">
+        <label>Funcionário <select name="funcionario_id" required>${opcoes(ativos.map((f) => ({ id: f.id, nome: `${f.nome} — ${f.funcao}${f.valor_diaria ? ' — ' + brl(f.valor_diaria) : ''}` })), '', 'Selecione...')}</select></label>
+        <label>Função <select name="funcao">${opcoes(FUNCOES, '')}</select></label>
+        <label>Diária (R$) <input type="number" name="valor" min="0" step="0.01" placeholder="valor do cadastro"></label>
+        <button class="btn">+ Escalar</button>
+        <div style="flex-basis:100%;display:flex;gap:.75rem;flex-wrap:wrap;align-items:center">
+          <span style="font-size:.85rem;color:var(--suave)">Dias:</span>
+          ${dias.map((d) => `<label class="check" style="font-size:.9rem"><input type="checkbox" name="dia" value="${d}" checked> ${data(d)}</label>`).join('')}
+        </div>
+      </form>` : '<p class="vazio">Cadastre funcionários em <a href="#/funcionarios">Funcionários</a> para montar a escala.</p>'}
+    </section>`;
+}
+
+function secoesEvento(e, itensCat, funcionarios) {
   const h = hojeISO();
   const c = e.comissao;
   return `
@@ -443,9 +525,11 @@ function secoesEvento(e, itensCat) {
         <button class="btn pequeno" data-acao="desfazer-comissao">Desfazer</button></div>` : ''}
     </section>` : ''}
 
+    ${secaoEscala(e, funcionarios)}
+
     <section class="card"><div class="cabecalho" style="margin-bottom:.5rem"><h2 style="margin:0">Custos do evento</h2>
         <a class="btn" href="#/contas-pagar/novo?evento=${e.id}">+ Adicionar custo</a></div>
-      <p class="vazio" style="padding-top:0">Compras, diárias de funcionários e outras despesas deste evento. Ficam também em Contas a pagar.</p>
+      <p class="vazio" style="padding-top:0">Compras, diárias da equipe e outras despesas deste evento. Ficam também em Contas a pagar.</p>
       ${e.custos.length ? `<div class="tabela-wrap"><table>
         <tr><th>Vencimento</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th>Situação</th></tr>
         ${e.custos.map((x) => `<tr class="clicavel" data-ir="#/contas-pagar/${x.id}"><td>${data(x.vencimento)}</td>
@@ -721,6 +805,7 @@ async function telaContasPagar(editar, eventoId) {
     <div class="cabecalho"><h1>Contas a pagar</h1>${atual ? '' : '<a class="btn primario" href="#/contas-pagar/novo">+ Nova conta</a>'}</div>
     ${atual ? `<section class="card"><h2>${atual.id ? 'Editar conta' : 'Nova conta a pagar'}</h2>
       ${atual.pago_em ? `<div class="alerta-box">Conta já paga em ${data(atual.pago_em)}. Alterar o valor também altera o lançamento no caixa.</div>` : ''}
+      ${atual.origem === 'escala' ? `<div class="alerta-box">Esta diária vem da escala do evento <a href="#/eventos/${atual.evento_id}">${esc(atual.evento_nome)}</a>. O valor é alterado lá.</div>` : ''}
       <form id="form-pagar" class="grade">
         <label class="largo">Descrição <input name="descricao" required value="${esc(atual.descricao)}" placeholder="Ex.: Compra de carnes, Conta de luz, Diária garçom"></label>
         <label>Fornecedor / Favorecido <input name="favorecido" list="lista-favorecidos" value="${esc(atual.favorecido)}"></label>
@@ -809,6 +894,179 @@ async function telaContasPagar(editar, eventoId) {
     if (eventoId) location.hash = '#/eventos/' + eventoId;
     else if (location.hash === '#/contas-pagar') telaContasPagar(null);
     else location.hash = '#/contas-pagar';
+  }));
+}
+
+// ---------- Funcionários ----------
+let filtrosFunc = { busca: '', vinculo: '', ativo: '1' };
+const mesAnterior = () => {
+  const [a, m] = hojeISO().split('-').map(Number);
+  return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`;
+};
+
+async function telaFuncionarios() {
+  const minha = ++geracao;
+  const lista = await api('GET', '/funcionarios');
+  if (minha !== geracao) return; // outra tela foi aberta enquanto esta carregava
+  $('#conteudo').innerHTML = `
+    <div class="cabecalho"><h1>Funcionários</h1><a class="btn primario" href="#/funcionarios/novo">+ Novo funcionário</a></div>
+    <section class="card"><h2>Salários dos fixos</h2>
+      <form id="form-salarios" class="linha-form" style="margin-top:0">
+        <label>Mês trabalhado <input type="month" name="competencia" value="${mesAnterior()}" required></label>
+        <button class="btn primario">Gerar salários em Contas a pagar</button>
+      </form>
+      <p class="vazio">Cria uma conta a pagar para cada funcionário fixo ativo, com vencimento no dia de pagamento do mês seguinte. Não duplica se já tiver sido gerado.</p>
+    </section>
+    <section class="card">
+      <div class="filtros">
+        <input id="ff-busca" placeholder="Buscar por nome" value="${esc(filtrosFunc.busca)}">
+        <select id="ff-vinculo">${opcoes(['Fixo', 'Diarista'], filtrosFunc.vinculo, 'Fixos e diaristas')}</select>
+        <select id="ff-ativo">${opcoes([{ id: '1', nome: 'Ativos' }, { id: '0', nome: 'Inativos' }, { id: '', nome: 'Todos' }], filtrosFunc.ativo)}</select>
+      </div>
+      <div id="lista-func"></div>
+    </section>`;
+
+  const desenhar = () => {
+    const f = filtrosFunc;
+    const b = f.busca.toLowerCase();
+    const l = lista.filter((x) => (!b || x.nome.toLowerCase().includes(b)) && (!f.vinculo || x.vinculo === f.vinculo)
+      && (f.ativo === '' || String(x.ativo) === f.ativo));
+    const totAPagar = l.reduce((s, x) => s + x.a_pagar, 0);
+    $('#lista-func').innerHTML = l.length ? `<div class="tabela-wrap"><table>
+      <tr><th>Nome</th><th>Função</th><th>Vínculo</th><th class="num">Salário</th><th class="num">Diária</th><th class="num">Diárias feitas</th><th class="num">A pagar</th></tr>
+      ${l.map((x) => `<tr class="clicavel" data-ir="#/funcionarios/${x.id}">
+        <td>${esc(x.nome)}${x.ativo ? '' : ' ' + badge('Inativo')}<br><small style="color:var(--suave)">${esc(x.telefone || '')}</small></td>
+        <td>${esc(x.funcao)}</td><td>${badge(x.vinculo)}</td>
+        <td class="num">${x.vinculo === 'Fixo' ? brl(x.salario) : '—'}</td>
+        <td class="num">${x.valor_diaria ? brl(x.valor_diaria) : '—'}</td>
+        <td class="num">${x.dias_trabalhados}</td>
+        <td class="num" style="${x.a_pagar ? 'color:var(--vermelho);font-weight:600' : ''}">${brl(x.a_pagar)}</td></tr>`).join('')}
+      <tr><th colspan="6">${l.length} funcionário(s)</th><th class="num">${brl(totAPagar)}</th></tr>
+    </table></div>` : '<p class="vazio">Nenhum funcionário encontrado.</p>';
+  };
+  const ligar = (sel, campo, ev = 'change') => $(sel).addEventListener(ev, (e) => { filtrosFunc[campo] = e.target.value; desenhar(); });
+  ligar('#ff-busca', 'busca', 'input');
+  ligar('#ff-vinculo', 'vinculo');
+  ligar('#ff-ativo', 'ativo');
+  desenhar();
+
+  $('#form-salarios').addEventListener('submit', tentar(async (e) => {
+    e.preventDefault();
+    const r = await api('POST', '/salarios/gerar', lerForm(e.target));
+    if (r.sem_salario) avisar('Nenhum funcionário fixo ativo com salário cadastrado.', true);
+    else avisar(`${r.criadas} salário(s) gerado(s)${r.ja_existiam ? `; ${r.ja_existiam} já existia(m)` : ''}. Veja em Contas a pagar.`);
+  }));
+}
+
+async function telaFuncionario(id) {
+  const minha = ++geracao;
+  const [f, contasCaixa] = await Promise.all([
+    id === 'novo' ? Promise.resolve({ vinculo: 'Diarista', funcao: 'Garçom', dia_pagamento: 5, ativo: 1, salario: 0, valor_diaria: 0 }) : api('GET', '/funcionarios/' + id),
+    api('GET', '/contas-caixa'),
+  ]);
+  if (minha !== geracao) return; // outra tela foi aberta enquanto esta carregava
+  const novo = id === 'novo';
+  const pendentes = novo ? [] : f.contas.filter((c) => !c.pago_em);
+  const pagas = novo ? [] : f.contas.filter((c) => c.pago_em).reverse();
+
+  $('#conteudo').innerHTML = `
+    <div class="cabecalho"><h1>${novo ? 'Novo funcionário' : esc(f.nome)}</h1>
+      <div class="acoes">${novo ? '' : badge(f.vinculo) + (f.ativo ? '' : ' ' + badge('Inativo'))}<a class="btn" href="#/funcionarios">Voltar</a></div></div>
+    ${novo ? '' : `<div class="kpis">
+      <div class="kpi"><div class="rotulo">A pagar</div><div class="valor ${f.total_a_pagar ? 'alerta' : ''}">${brl(f.total_a_pagar)}</div></div>
+      <div class="kpi"><div class="rotulo">Já pago</div><div class="valor">${brl(f.total_pago)}</div></div>
+      <div class="kpi"><div class="rotulo">Diárias em eventos</div><div class="valor">${f.escalas.length}</div></div>
+    </div>`}
+    <section class="card"><h2>Dados</h2>
+      <form id="form-func" class="grade">
+        <label class="largo">Nome <input name="nome" required value="${esc(f.nome)}"></label>
+        <label>Telefone / WhatsApp <input name="telefone" value="${esc(f.telefone)}"></label>
+        <label>CPF <input name="cpf" value="${esc(f.cpf)}"></label>
+        <label>Função principal <select name="funcao">${opcoes(FUNCOES, f.funcao)}</select></label>
+        <label>Vínculo <select name="vinculo">${opcoes(['Fixo', 'Diarista'], f.vinculo)}</select></label>
+        <label class="so-fixo">Salário mensal (R$) <input type="number" name="salario" min="0" step="0.01" value="${esc(f.salario)}"></label>
+        <label class="so-fixo">Dia do pagamento <input type="number" name="dia_pagamento" min="1" max="31" value="${esc(f.dia_pagamento)}"></label>
+        <label><span id="rotulo-diaria">Valor da diária (R$)</span> <input type="number" name="valor_diaria" min="0" step="0.01" value="${esc(f.valor_diaria)}"></label>
+        <label>Chave Pix <input name="pix" value="${esc(f.pix)}"></label>
+        <label class="check"><input type="checkbox" name="ativo" ${f.ativo ? 'checked' : ''}> Ativo</label>
+        <label class="largo">Observações <textarea name="obs">${esc(f.obs)}</textarea></label>
+        <div class="acoes largo"><button class="btn primario">Salvar</button>
+          ${!novo && !f.escalas.length && !f.contas.length ? '<button type="button" class="btn perigo" id="excluir-func">Excluir</button>' : ''}</div>
+      </form>
+    </section>
+    ${novo ? '' : `
+    <section class="card"><h2>A pagar</h2>
+      ${pendentes.length ? `<div class="tabela-wrap"><table id="tab-pendentes">
+        <tr><th><input type="checkbox" id="marcar-todos" checked></th><th>Vencimento</th><th>Descrição</th><th class="num">Valor</th><th>Situação</th></tr>
+        ${pendentes.map((c) => `<tr><td><input type="checkbox" class="sel-conta" value="${c.id}" data-valor="${c.valor}" checked></td>
+          <td>${data(c.vencimento)}</td><td>${esc(c.descricao)}</td><td class="num">${brl(c.valor)}</td><td>${badge(c.situacao)}</td></tr>`).join('')}
+      </table></div>
+      <div class="linha-form">
+        <label>Data do pagamento <input type="date" id="pf-data" value="${hojeISO()}"></label>
+        <label>Forma <select id="pf-forma">${opcoes(FORMAS, 'Pix')}</select></label>
+        <label>Conta <select id="pf-conta">${opcoes(contasCaixa.filter((c) => c.ativo), '', 'Conta automática')}</select></label>
+        <button class="btn primario" id="pagar-func">Pagar selecionadas</button>
+      </div>
+      ${f.pix ? `<p class="vazio">Chave Pix: <b>${esc(f.pix)}</b></p>` : ''}` : '<p class="vazio">Nada a pagar.</p>'}
+    </section>
+    <section class="card"><h2>Eventos trabalhados</h2>
+      ${f.escalas.length ? `<div class="tabela-wrap"><table>
+        <tr><th>Dia</th><th>Evento</th><th>Função</th><th class="num">Diária</th><th>Presença</th><th>Pagamento</th></tr>
+        ${f.escalas.map((s) => `<tr class="clicavel" data-ir="#/eventos/${s.evento_id}"><td>${data(s.data)}</td><td>${esc(s.evento_nome)}</td>
+          <td>${esc(s.funcao)}</td><td class="num">${brl(s.valor)}</td>
+          <td>${s.presente === 1 ? badge('Presente') : s.presente === 0 ? badge('Faltou') : '—'}</td>
+          <td>${s.pago_em ? badge('Paga') : s.presente === 0 || !s.valor ? '—' : badge('Em aberto')}</td></tr>`).join('')}
+      </table></div>` : '<p class="vazio">Ainda não foi escalado em nenhum evento.</p>'}
+    </section>
+    <section class="card"><h2>Pagamentos feitos</h2>
+      ${pagas.length ? `<div class="tabela-wrap"><table>
+        <tr><th>Pago em</th><th>Descrição</th><th>Forma</th><th class="num">Valor</th></tr>
+        ${pagas.map((c) => `<tr><td>${data(c.pago_em)}</td><td>${esc(c.descricao)}</td><td>${esc(c.forma_pagamento)} · ${esc(c.conta_nome || '')}</td><td class="num">${brl(c.valor)}</td></tr>`).join('')}
+      </table></div>` : '<p class="vazio">Nenhum pagamento ainda.</p>'}
+    </section>`}`;
+
+  const form = $('#form-func');
+  const ajustar = () => {
+    const fixo = form.vinculo.value === 'Fixo';
+    for (const el of form.querySelectorAll('.so-fixo')) el.hidden = !fixo;
+    $('#rotulo-diaria').textContent = fixo ? 'Diária extra por evento (R$, opcional)' : 'Valor da diária (R$)';
+  };
+  form.vinculo.addEventListener('change', ajustar);
+  ajustar();
+  form.addEventListener('submit', tentar(async (e) => {
+    e.preventDefault();
+    const d = lerForm(form);
+    const r = novo ? await api('POST', '/funcionarios', d) : await api('PUT', '/funcionarios/' + id, d);
+    avisar('Funcionário salvo.');
+    if (novo) location.hash = '#/funcionarios/' + r.id; else telaFuncionario(id);
+  }));
+  $('#excluir-func')?.addEventListener('click', tentar(async () => {
+    if (!confirm('Excluir este funcionário?')) return;
+    await api('DELETE', '/funcionarios/' + id);
+    avisar('Funcionário excluído.');
+    location.hash = '#/funcionarios';
+  }));
+
+  if (!pendentes.length) return;
+  const atualizarBotao = () => {
+    const sel = [...document.querySelectorAll('.sel-conta:checked')];
+    const tot = sel.reduce((s, c) => s + Number(c.dataset.valor), 0);
+    $('#pagar-func').textContent = sel.length ? `Pagar ${sel.length} selecionada(s) — ${brl(tot)}` : 'Selecione o que pagar';
+    $('#pagar-func').disabled = !sel.length;
+  };
+  $('#marcar-todos').addEventListener('change', (e) => {
+    for (const c of document.querySelectorAll('.sel-conta')) c.checked = e.target.checked;
+    atualizarBotao();
+  });
+  $('#tab-pendentes').addEventListener('change', atualizarBotao);
+  atualizarBotao();
+  $('#pagar-func').addEventListener('click', tentar(async () => {
+    const ids = [...document.querySelectorAll('.sel-conta:checked')].map((c) => Number(c.value));
+    await api('POST', `/funcionarios/${id}/pagar`, {
+      ids, pago_em: $('#pf-data').value, forma_pagamento: $('#pf-forma').value, conta_id: $('#pf-conta').value || undefined,
+    });
+    avisar('Pagamento registrado e lançado no caixa.');
+    telaFuncionario(id);
   }));
 }
 

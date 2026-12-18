@@ -111,8 +111,9 @@ function criarFinanceiro({ db, Erro, hoje }) {
 
   function listarContasPagar(where = '', ...params) {
     const h = hoje();
-    return q(`SELECT cp.*, e.nome AS evento_nome, cc.nome AS conta_nome FROM contas_pagar cp
+    return q(`SELECT cp.*, e.nome AS evento_nome, cc.nome AS conta_nome, f.nome AS funcionario_nome FROM contas_pagar cp
       LEFT JOIN eventos e ON e.id = cp.evento_id LEFT JOIN contas_caixa cc ON cc.id = cp.conta_id
+      LEFT JOIN funcionarios f ON f.id = cp.funcionario_id
       ${where} ORDER BY cp.vencimento, cp.id`, ...params).map((c) => ({ ...c, situacao: situacaoConta(c, h) }));
   }
 
@@ -129,6 +130,30 @@ function criarFinanceiro({ db, Erro, hoje }) {
     if (d.evento_id && !um('SELECT id FROM eventos WHERE id = ?', d.evento_id)) throw new Erro(400, 'Evento inválido.');
     d.recorrente = d.recorrente && d.recorrente !== '0' ? 1 : 0;
     return d;
+  }
+
+  /**
+   * Marca uma conta como paga e lança a saída no caixa. Deve ser chamada dentro de transacao().
+   * Retorna o id da conta do mês seguinte, se for mensal e ela tiver sido criada.
+   */
+  function pagarConta(id, { pago_em, forma_pagamento, conta_id }, usuarioId) {
+    const c = um('SELECT * FROM contas_pagar WHERE id = ?', id);
+    if (!c) throw new Erro(404, 'Conta não encontrada.');
+    if (c.pago_em) throw new Erro(409, `A conta "${c.descricao}" já está paga.`);
+    if (!dataValida(pago_em)) throw new Erro(400, 'Informe a data do pagamento.');
+    if (!FORMAS.includes(forma_pagamento)) throw new Erro(400, 'Informe a forma de pagamento.');
+    const conta = conta_id ? validarConta(conta_id).id : contaPadrao(forma_pagamento);
+    run('UPDATE contas_pagar SET pago_em = ?, forma_pagamento = ?, conta_id = ? WHERE id = ?', pago_em, forma_pagamento, conta, c.id);
+    sincronizarContaPagar(c.id, usuarioId);
+    // Conta mensal: cria a do mês seguinte (se ainda não existir)
+    if (!c.recorrente) return null;
+    const venc = proximoMes(c.vencimento);
+    const existe = um(`SELECT id FROM contas_pagar WHERE descricao = ? AND COALESCE(favorecido,'') = COALESCE(?,'')
+      AND vencimento = ?`, c.descricao, c.favorecido, venc);
+    if (existe) return null;
+    const r = run(`INSERT INTO contas_pagar (descricao, favorecido, categoria, valor, vencimento, recorrente, obs)
+      VALUES (?,?,?,?,?,1,?)`, c.descricao, c.favorecido, c.categoria, c.valor, venc, c.obs);
+    return Number(r.lastInsertRowid);
   }
 
   function rotas(app) {
@@ -250,6 +275,9 @@ function criarFinanceiro({ db, Erro, hoje }) {
       const atual = um('SELECT * FROM contas_pagar WHERE id = ?', req.params.id);
       if (!atual) throw new Erro(404, 'Conta não encontrada.');
       const d = validarContaPagar(req.body || {}, atual);
+      if (atual.origem === 'escala' && (d.valor !== atual.valor || d.evento_id !== atual.evento_id)) {
+        throw new Erro(409, 'Esta diária vem da escala do evento. Altere o valor pela escala, na tela do evento.');
+      }
       transacao(() => {
         run(`UPDATE contas_pagar SET descricao=?, favorecido=?, categoria=?, evento_id=?, valor=?, vencimento=?, recorrente=?, obs=?
           WHERE id = ?`, d.descricao, d.favorecido, d.categoria, d.evento_id, d.valor, d.vencimento, d.recorrente, d.obs, atual.id);
@@ -262,35 +290,14 @@ function criarFinanceiro({ db, Erro, hoje }) {
       const c = um('SELECT * FROM contas_pagar WHERE id = ?', req.params.id);
       if (!c) throw new Erro(404, 'Conta não encontrada.');
       if (c.pago_em) throw new Erro(409, 'Conta já paga. Desfaça o pagamento antes de excluir.');
+      if (c.origem === 'escala') throw new Erro(409, 'Esta diária vem da escala do evento. Remova o funcionário da escala, na tela do evento.');
       run('DELETE FROM contas_pagar WHERE id = ?', c.id);
       res.json({ ok: true });
     });
 
     app.post('/api/contas-pagar/:id/pagar', (req, res) => {
-      const c = um('SELECT * FROM contas_pagar WHERE id = ?', req.params.id);
-      if (!c) throw new Erro(404, 'Conta não encontrada.');
-      if (c.pago_em) throw new Erro(409, 'Esta conta já está paga.');
-      const { pago_em, forma_pagamento, conta_id } = req.body || {};
-      if (!dataValida(pago_em)) throw new Erro(400, 'Informe a data do pagamento.');
-      if (!FORMAS.includes(forma_pagamento)) throw new Erro(400, 'Informe a forma de pagamento.');
-      const conta = conta_id ? validarConta(conta_id).id : contaPadrao(forma_pagamento);
-      let proxima = null;
-      transacao(() => {
-        run('UPDATE contas_pagar SET pago_em = ?, forma_pagamento = ?, conta_id = ? WHERE id = ?', pago_em, forma_pagamento, conta, c.id);
-        sincronizarContaPagar(c.id, req.usuario.id);
-        // Conta mensal: cria a do mês seguinte (se ainda não existir)
-        if (c.recorrente) {
-          const venc = proximoMes(c.vencimento);
-          const existe = um(`SELECT id FROM contas_pagar WHERE descricao = ? AND COALESCE(favorecido,'') = COALESCE(?,'')
-            AND vencimento = ?`, c.descricao, c.favorecido, venc);
-          if (!existe) {
-            const r = run(`INSERT INTO contas_pagar (descricao, favorecido, categoria, valor, vencimento, recorrente, obs)
-              VALUES (?,?,?,?,?,1,?)`, c.descricao, c.favorecido, c.categoria, c.valor, venc, c.obs);
-            proxima = Number(r.lastInsertRowid);
-          }
-        }
-      });
-      res.json({ ...listarContasPagar('WHERE cp.id = ?', c.id)[0], proxima_id: proxima });
+      const proxima = transacao(() => pagarConta(req.params.id, req.body || {}, req.usuario.id));
+      res.json({ ...listarContasPagar('WHERE cp.id = ?', req.params.id)[0], proxima_id: proxima });
     });
 
     app.post('/api/contas-pagar/:id/desfazer', (req, res) => {
@@ -305,7 +312,7 @@ function criarFinanceiro({ db, Erro, hoje }) {
   }
 
   return {
-    rotas, transacao, contaPadrao, validarConta, saldos, listarContasPagar,
+    rotas, transacao, pagarConta, dataValida, contaPadrao, validarConta, saldos, listarContasPagar,
     sincronizarParcela, sincronizarComissao, completarLancamentosAntigos, FORMAS, CATEGORIAS_PAGAR,
   };
 }

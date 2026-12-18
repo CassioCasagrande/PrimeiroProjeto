@@ -4,6 +4,7 @@ const { abrir } = require('./db');
 const { hashSenha, conferirSenha, novoToken } = require('./auth');
 const { resumoEvento, situacaoParcela, gerarParcelas, centavos } = require('./regras');
 const { criarFinanceiro } = require('./financeiro');
+const { criarPessoal } = require('./pessoal');
 
 const FUSO = process.env.FUSO || 'America/Sao_Paulo';
 const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: FUSO });
@@ -23,6 +24,7 @@ function criarApp(db) {
 
   const fin = criarFinanceiro({ db, Erro, hoje });
   fin.completarLancamentosAntigos();
+  const pessoal = criarPessoal({ db, Erro, hoje, fin });
 
   // ---------- Autenticação ----------
   function lerCookie(req, nome) {
@@ -67,6 +69,7 @@ function criarApp(db) {
 
   app.get('/api/me', (req, res) => res.json(req.usuario));
   fin.rotas(app);
+  pessoal.rotas(app);
 
   app.post('/api/me/senha', (req, res) => {
     const { atual, nova } = req.body || {};
@@ -223,6 +226,7 @@ function criarApp(db) {
         ev.comissao.aviso = `A comissão foi paga com ${comissaoPaga.valor.toFixed(2)}, mas pelo valor atual do evento seria ${ev.comissao.valor.toFixed(2)}.`;
       }
     }
+    ev.escala = pessoal.escalaDoEvento(ev);
     const valorComissao = ev.comissao ? (ev.comissao.valor_pago ?? ev.comissao.valor) : 0;
     ev.lucro_previsto = centavos(ev.valor_total - ev.total_custos - valorComissao);
     return ev;
@@ -250,7 +254,10 @@ function criarApp(db) {
   app.delete('/api/eventos/:id', (req, res) => {
     const pagas = um('SELECT COUNT(*) n FROM parcelas WHERE evento_id = ? AND pago_em IS NOT NULL', req.params.id).n;
     if (pagas) throw new Erro(409, 'Evento com pagamentos recebidos não pode ser excluído. Use o status "Cancelado".');
-    run('DELETE FROM eventos WHERE id = ?', req.params.id);
+    fin.transacao(() => {
+      pessoal.prepararExclusaoEvento(req.params.id);
+      run('DELETE FROM eventos WHERE id = ?', req.params.id);
+    });
     res.json({ ok: true });
   });
 

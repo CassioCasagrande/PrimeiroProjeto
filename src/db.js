@@ -112,6 +112,32 @@ CREATE TABLE IF NOT EXISTS movimentos_caixa (
   usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
   criado_em TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS funcionarios (
+  id INTEGER PRIMARY KEY,
+  nome TEXT NOT NULL,
+  cpf TEXT,
+  telefone TEXT,
+  funcao TEXT NOT NULL DEFAULT 'Outro',
+  vinculo TEXT NOT NULL DEFAULT 'Diarista' CHECK (vinculo IN ('Fixo','Diarista')),
+  salario REAL NOT NULL DEFAULT 0,
+  dia_pagamento INTEGER NOT NULL DEFAULT 5,
+  valor_diaria REAL NOT NULL DEFAULT 0,
+  pix TEXT,
+  ativo INTEGER NOT NULL DEFAULT 1,
+  obs TEXT
+);
+-- Quem trabalha em cada dia de cada evento. Cada linha com valor gera uma conta a pagar (diária).
+CREATE TABLE IF NOT EXISTS escalas (
+  id INTEGER PRIMARY KEY,
+  evento_id INTEGER NOT NULL REFERENCES eventos(id) ON DELETE CASCADE,
+  funcionario_id INTEGER NOT NULL REFERENCES funcionarios(id),
+  data TEXT NOT NULL,
+  funcao TEXT,
+  valor REAL NOT NULL DEFAULT 0,
+  presente INTEGER,
+  conta_pagar_id INTEGER,
+  UNIQUE (evento_id, funcionario_id, data)
+);
 CREATE INDEX IF NOT EXISTS ix_mov_data ON movimentos_caixa (data);
 CREATE INDEX IF NOT EXISTS ix_mov_origem ON movimentos_caixa (origem, origem_id);
 `;
@@ -121,6 +147,11 @@ const COLUNAS_NOVAS = [
   ['parcelas', 'conta_id', 'INTEGER REFERENCES contas_caixa(id)'],
   ['eventos', 'comissao_forma', 'TEXT'],
   ['eventos', 'comissao_conta_id', 'INTEGER REFERENCES contas_caixa(id)'],
+  // Fase 3: contas a pagar ligadas a funcionários (diárias da escala e salários)
+  ['contas_pagar', 'funcionario_id', 'INTEGER REFERENCES funcionarios(id)'],
+  ['contas_pagar', 'origem', 'TEXT'],
+  ['contas_pagar', 'origem_id', 'INTEGER'],
+  ['contas_pagar', 'competencia', 'TEXT'],
 ];
 
 const ITENS_PADRAO = [
